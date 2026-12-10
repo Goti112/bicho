@@ -8,7 +8,7 @@ export interface Being extends Score { genes: Float32Array; sigma: number }
 export type Rng = () => number;
 
 /** Genes en pasos de 1/32 dentro de ±4: el cerebro que se entrena es exactamente el que cabe en un enlace. */
-export const quantize = (v: number) => Math.max(-127, Math.min(127, Math.round(v * 32))) / 32;
+export const quantize = (v: number) => Math.max(-127, Math.min(127, Math.round(v * 32))) / 32 + 0; // +0 evita el -0, que no sobrevive al guardado
 
 export function evaluate(rig: Rig, genes: Float32Array, world: World): Score {
   const s = new Sim(rig, genes, world), N = TRAIN_SECONDS * 60;

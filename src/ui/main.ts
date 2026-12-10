@@ -7,9 +7,10 @@ import { WORLDS, type WorldId } from '../core/worlds';
 import { Trainer } from '../train/trainer';
 import { SKINS, type SkinId } from '../view/palettes';
 import { Renderer } from '../view/renderer';
-import { metres, Stage, type Label } from '../view/stage';
+import { metres, versus, Stage, type Label } from '../view/stage';
+import { kinship, restore, revert, store, tweak, type Creature, type Kinship } from './creatures';
+import { fillList } from './list';
 import { drawBrain, drawGraph } from './panels';
-import { forget, restore, store, type Memories } from './save';
 import { Sound } from './sound';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -21,6 +22,8 @@ try { renderer = new Renderer(canvas); } catch (e) { $('broken').hidden = false;
 // ───────── dibujo ─────────
 let strokes: Pt[][] = [], edits: Edit[] = [], current: Pt[] | null = null, grabbed = -1, tweaking = false;
 let made: { skeleton: Skeleton; view: SketchView } | null = null, body: Rig | null = null;
+let open: Creature | null = null, all: Creature[] = [], touched = false; // el bicho abierto, todos los guardados y si se ha tocado el dibujo desde que se abrió
+const relation = (): Kinship => !open || !made ? 'new' : touched ? kinship(open.skeleton, made.skeleton) : 'same';
 const training = () => document.body.dataset.screen === 'train';
 
 function rebuild() {
@@ -29,10 +32,15 @@ function rebuild() {
   if (!body && tweaking) setTweak(false);
   button('undo').disabled = button('clear').disabled = !any; button('tweak').disabled = button('alive').disabled = !body;
   $('examples').hidden = any; $('tools').hidden = $('skins').hidden = !any;
+  const kin = relation(), known = !!open && !!body && kin !== 'new';
+  $('title').textContent = known ? open!.name : 'Dibuja un bicho';
+  button('clear').textContent = open ? 'Dibujar otro' : 'Borrar'; button('alive').textContent = known ? '¡A correr!' : '¡Que viva!';
+  document.querySelector<HTMLElement>('#examples .mine')!.hidden = !all.length;
   $('hint').textContent = !any ? 'Un círculo es un cuerpo. Las líneas son patas.'
-    : tweaking ? 'Arrastra los puntos para colocar huesos y rodillas.'
-    : body ? `${body.J} músculos listos. Puedes seguir dibujando.`
-    : made ? 'Ponle alguna pata, que así no va a ninguna parte.' : strokes.length > 9 ? 'Demasiadas piezas. Deshaz alguna.' : 'Hazlo un poco más grande.';
+    : !body ? (made ? 'Ponle alguna pata, que así no va a ninguna parte.' : strokes.length > 9 ? 'Demasiadas piezas. Deshaz alguna.' : 'Hazlo un poco más grande.')
+    : open && !known ? `Cuerpo nuevo: aprenderá de cero. ${open.name} se queda guardado.`
+    : tweaking ? (known ? 'Arrastra los puntos. No olvidará lo que sabe.' : 'Arrastra los puntos para colocar huesos y rodillas.')
+    : known ? 'Muévele las articulaciones o ponle más patas.' : `${body.J} músculos listos. Puedes seguir dibujando.`;
 }
 function setTweak(on: boolean) { tweaking = on; document.body.classList.toggle('tweak', on); button('tweak').setAttribute('aria-pressed', String(on)); }
 const nodePx = (i: number): Pt => { const { skeleton: s, view: v } = made!; return [s.nodes[i][0] * v.scale + v.ox, s.nodes[i][1] * v.scale + v.oy]; };
@@ -52,7 +60,7 @@ canvas.addEventListener('pointermove', e => {
     if (Math.hypot(n[0] - l[0], n[1] - l[1]) > 2) current.push(n);
   }
   else if (grabbed >= 0 && made) {
-    const from = made.view.raw[grabbed], before = edits; edits = [...edits.filter(d => d.from !== from && Math.hypot(d.from[0] - from[0], d.from[1] - from[1]) > 1), { from, to: p }];
+    const from = made.view.raw[grabbed], before = edits; edits = [...edits.filter(d => d.from !== from && Math.hypot(d.from[0] - from[0], d.from[1] - from[1]) > 1), { from, to: p }]; touched = true;
     rebuild(); if (!body) { edits = before; rebuild(); }
   }
 });
@@ -65,25 +73,26 @@ const lift = (e: PointerEvent) => {
   sound.wake();
   if (current) {
     if (e.type === 'pointerup') current.push([e.clientX, e.clientY]);
-    const good = current.length > 3; hadBody = !!body; if (good) { strokes.push(current); setAt = performance.now() / 1000; sound.stroke(strokes.length - 1); }
+    const good = current.length > 3; hadBody = !!body; if (good) { touched = true; strokes.push(current); setAt = performance.now() / 1000; sound.stroke(strokes.length - 1); }
     current = null; rebuild();
   }
   grabbed = -1;
 };
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
-window.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !training() && !dialog.open && strokes.length) { e.preventDefault(); button('undo').click(); } });
-button('undo').onclick = () => { if (tweaking && edits.length) edits.pop(); else { strokes.pop(); if (!strokes.length) edits = []; } rebuild(); };
-button('clear').onclick = () => { strokes = []; edits = []; rebuild(); forget(); };
+window.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !training() && !dialog.open && !mine.open && strokes.length) { e.preventDefault(); button('undo').click(); } });
+button('undo').onclick = () => { touched = true; if (tweaking && edits.length) edits.pop(); else { strokes.pop(); if (!strokes.length) edits = []; } rebuild(); };
+button('clear').onclick = () => blank();
 button('tweak').onclick = () => { setTweak(!tweaking); rebuild(); };
+{ const b = document.createElement('button'); b.className = 'mine'; b.textContent = 'Mis bichos'; $('examples').append(b); }
 for (const name in EXAMPLES) {
-  const b = document.createElement('button'); b.textContent = name; $('examples').append(b);
+  const b = document.createElement('button'); b.textContent = name; $('examples').insertBefore(b, $('examples').lastChild);
   b.onclick = () => { const k = Math.min(innerWidth / 420, innerHeight / 470); edits = []; strokes = EXAMPLES[name].map(s => s.map(p => [innerWidth / 2 + (p[0] - 200) * k, innerHeight * 0.47 + (p[1] - 155) * k])); hadBody = false; setAt = performance.now() / 1000; sound.wake(); sound.stroke(4); rebuild(); };
 }
 
 let skin: SkinId = 'menta';
 for (const id of Object.keys(SKINS) as SkinId[]) {
   const l = document.createElement('label'); l.title = SKINS[id].name; l.style.setProperty('--c', SKINS[id].css);
-  l.innerHTML = `<input type="radio" name="skin" value="${id}" aria-label="${SKINS[id].name}"><i></i>`; l.querySelector('input')!.onchange = () => setSkin(id); $('skins').append(l);
+  l.innerHTML = `<input type="radio" name="skin" value="${id}" aria-label="${SKINS[id].name}"><i></i>`; l.querySelector('input')!.onchange = () => { setSkin(id); if (open) open.skin = id; }; $('skins').append(l);
 }
 function setSkin(id: SkinId) { skin = id; document.querySelector<HTMLInputElement>(`#skins input[value=${id}]`)!.checked = true; }
 setSkin(skin);
@@ -100,39 +109,67 @@ for (const w of Object.values(WORLDS)) {
 }
 document.querySelector<HTMLInputElement>('input[name=world]')!.checked = true;
 button('dice').onclick = suggest;
-button('alive').onclick = () => { sound.wake(); if (!nameBox.value) suggest(); dialog.returnValue = ''; dialog.showModal(); button('start').focus(); };
-dialog.onclose = () => { if (dialog.returnValue === 'yes' && body && made) { settle(); enter(document.querySelector<HTMLInputElement>('input[name=world]:checked')!.value as WorldId); } };
+button('alive').onclick = () => {
+  sound.wake(); if (!body || !made) return;
+  const kin = relation();
+  if (open && kin !== 'new') { // sigue siendo él: directo a correr
+    if (kin === 'tweaked') tweak(open, drawing());
+    made.skeleton = open.skeleton; body = rig(open.skeleton); enter(open.world); return;
+  }
+  if (open || !nameBox.value) suggest();
+  dialog.returnValue = ''; dialog.showModal(); button('start').focus();
+};
+const drawing = () => ({ size: [innerWidth, innerHeight] as [number, number], strokes, edits, skeleton: made!.skeleton });
+dialog.onclose = () => {
+  if (dialog.returnValue !== 'yes' || !body || !made) return;
+  const world = document.querySelector<HTMLInputElement>('input[name=world]:checked')!.value as WorldId;
+  open = { ...structuredClone(drawing()), id: Date.now().toString(36), name: nameBox.value.trim() || 'Sin nombre', skin, world, memories: {}, before: null, touched: Date.now() };
+  all.push(open); enter(world);
+};
+
+// ───────── mis bichos ─────────
+function toDraw() { leave(); renderer.fade = 0; renderer.setWorld('llano'); $('shout').classList.remove('on'); document.body.dataset.screen = 'draw'; }
+function blank() { toDraw(); open = null; strokes = []; edits = []; nameBox.value = ''; touched = false; setTweak(false); rebuild(); save(); }
+/** Pone un bicho guardado en el lienzo tal como se dibujó. */
+function load(c: Creature) { open = c; strokes = structuredClone(c.strokes); edits = structuredClone(c.edits); [lastW, lastH] = c.size; nameBox.value = c.name; touched = false; setSkin(c.skin); setTweak(false); fit(); rebuild(); }
+function play(c: Creature) { leave(); load(c); if (!made) return; made.skeleton = c.skeleton; body = rig(c.skeleton); enter(c.world); }
+const mine = $<HTMLDialogElement>('mine');
+function showMine() {
+  remember();
+  fillList(mine.querySelector('ul')!, all, open, c => { sound.wake(); mine.close(); if (c !== open || !training()) play(c); }, c => {
+    all = all.filter(o => o !== c); if (c === open) blank(); save(); rebuild(); if (all.length) showMine(); else mine.close();
+  });
+  if (!mine.open) mine.showModal();
+}
+for (const b of document.querySelectorAll<HTMLElement>('.mine')) b.onclick = showMine;
+button('mine-close').onclick = () => mine.close(); button('another').onclick = () => { mine.close(); blank(); };
 
 // ───────── entrenar ─────────
 let trainer: Trainer | null = null, stage: Stage | null = null, shoutTimer = 0;
-let memories: Memories = {}, trained = ''; // lo aprendido en cada mundo y con qué cuerpo
 let soundOff = false; try { soundOff = localStorage.getItem('bicho:mute') === '1'; } catch { /* sin almacenamiento */ }
 const sound = new Sound(soundOff);
+function save() { store({ open: open?.id ?? null, draft: { size: [innerWidth, innerHeight], strokes, edits, skin }, list: all }); }
 function remember() {
-  if (stage?.first && trainer?.best) memories[stage.world] = { mind: trainer.best.genes, first: stage.first, record: stage.record, gens: base + trainer.gen, tries: trainer.tries };
-  if (strokes.length) store({ size: [innerWidth, innerHeight], strokes, edits, name: nameBox.value, skin, memories, body: trained });
+  if (open && stage?.first && trainer?.best) { open.memories[stage.world] = { mind: trainer.best.genes, first: stage.first, record: stage.mark, gens: base + trainer.gen, tries: trainer.tries }; open.touched = Date.now(); }
+  save();
 }
-/** Si el cuerpo es el de siempre (salvo redondeos al cambiar de ventana), conserva lo aprendido; si no, empieza de cero. */
-function settle() {
-  const old: Skeleton | null = trained ? JSON.parse(trained) : null, now = made!.skeleton;
-  const same = old && JSON.stringify(old.chains) === JSON.stringify(now.chains) && old.nodes.every((p, i) => Math.hypot(p[0] - now.nodes[i][0], p[1] - now.nodes[i][1]) < 0.006);
-  if (same) { made!.skeleton = old; body = rig(old); } else { memories = {}; trained = JSON.stringify(now); }
-}
+let kept: Stage['options'] | undefined; // clones, fantasma y cámara lenta se mantienen entre carreras
 let base = 0; // generaciones de sesiones anteriores en este mundo
 const say = (text: string, ms: number) => { const el = $('shout'); el.textContent = text; el.classList.add('on'); clearTimeout(shoutTimer); shoutTimer = window.setTimeout(() => el.classList.remove('on'), ms); };
 function leave() {
-  if (stage) remember();
+  if (stage) { remember(); kept = stage.options; }
   trainer?.stop(); trainer = null; stage = null;
 }
 function enter(world: WorldId) {
-  if (!body || !made) return;
-  const options = stage?.options, previous = stage?.world; leave();
-  const known = memories[world], seed = known?.mind ?? (previous && memories[previous]?.mind); base = known?.gens ?? 0;
+  if (!body || !made || !open) return;
+  const options = stage?.options ?? kept, previous = stage?.world; leave(); open.world = world;
+  const known = open.memories[world], seed = known?.mind ?? (previous && open.memories[previous]?.mind); base = known?.gens ?? 0;
+  const old = open.before, oldMind = old?.memories[world]?.mind, oldRig = old && rig(old.skeleton);
   trainer = new Trainer({ skeleton: made.skeleton, world, seed }, known?.tries);
-  stage = new Stage(body, world, trainer, SKINS[skin], { mind: seed, first: known?.first, gens: base, record: known?.record ?? 0 }, sound, say);
+  stage = new Stage(body, world, trainer, SKINS[skin], { mind: seed, first: known?.first, gens: base, record: known?.record ?? 0, rival: oldMind && oldRig ? { rig: oldRig, genes: oldMind } : undefined }, sound, say);
   if (options) stage.options = options;
   renderer.setWorld(world); document.body.dataset.screen = 'train';
-  $('who').textContent = nameBox.value.trim() || 'Sin nombre';
+  $('who').textContent = open.name;
   for (const b of $('switch').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.world === world));
   for (const [id, key] of TOGGLES) button(id).setAttribute('aria-pressed', String(stage.options[key]));
 }
@@ -141,7 +178,24 @@ for (const [id, key] of TOGGLES) button(id).onclick = () => { if (stage) button(
 button('latest').onclick = () => stage?.next();
 button('sound').onclick = () => { const off = sound.toggle(); button('sound').setAttribute('aria-pressed', String(!off)); try { localStorage.setItem('bicho:mute', off ? '1' : '0'); } catch { /* sin almacenamiento */ } };
 button('sound').setAttribute('aria-pressed', String(!sound.muted));
-button('back').onclick = () => { leave(); renderer.fade = 0; renderer.setWorld('llano'); $('shout').classList.remove('on'); document.body.dataset.screen = 'draw'; rebuild(); };
+const retouch = () => { toDraw(); if (open) load(open); setTweak(true); rebuild(); };
+button('retouch').onclick = retouch;
+
+/** Aviso sobre los botones: qué tal el retoque, o que ya no mejora. */
+let shown = '';
+function card() {
+  if (!open || !stage || !trainer) return;
+  let text = '', up = false; const actions: [string, () => void][] = [];
+  if (open.before && stage.rival) {
+    const d = stage.delta; up = (d ?? 0) > 0.05;
+    text = d === null ? 'Se está adaptando al retoque.' : `${versus(d)}${trainer.stuck ? ' Ya casi no mejora.' : d < 0 ? ' Dale unas rondas más.' : ''}`;
+    actions.push(['Volver al de antes', () => { const c = open!; leave(); revert(c); play(c); }], ['Me lo quedo', () => { open!.before = null; stage!.rival = null; stage!.delta = null; save(); }]);
+  } else if (trainer.asleep) { text = 'Ya no mejora, así que está descansando. ¿Y si le cambias las patas?'; actions.push(['Seguir entrenando', () => trainer!.wake()]); }
+  else if (trainer.stuck) text = 'Ya casi no mejora. Prueba a retocarle las patas.';
+  if (text + actions.length === shown) return; shown = text + actions.length;
+  const el = $('card'), p = el.querySelector('p')!; el.hidden = !text; p.textContent = text; p.className = up ? 'up' : '';
+  el.querySelector('div')!.replaceChildren(...actions.map(([label, run]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; return b; }));
+}
 document.addEventListener('visibilitychange', () => { trainer?.run(!document.hidden); sound.rest(document.hidden); if (document.hidden) remember(); });
 addEventListener('pagehide', remember); setInterval(() => { if (trainer) remember(); }, 5000);
 
@@ -210,15 +264,17 @@ function frame(ms: number) {
     stage.update(dt); drawLabels(stage.draw(renderer, time));
     if (++frames % 3 === 0) {
       $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = stage.lead ? `Generación ${stage.gen} · ${trainer.tries.toLocaleString('es-ES')} intentos` : 'Naciendo…';
-      drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (stage.lead) drawBrain(document.querySelector('#brain canvas')!, stage.lead);
+      drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (stage.lead) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card();
     }
   } else drawSketch(time);
   requestAnimationFrame(frame);
 }
 renderer.density = Math.min(devicePixelRatio || 1, 1.5); 
-const saved = restore();
-if (saved && Array.isArray(saved.edits)) {
-  strokes = saved.strokes; edits = saved.edits; [lastW, lastH] = saved.size; nameBox.value = saved.name; memories = saved.memories; trained = saved.body; setSkin(saved.skin in SKINS ? saved.skin : skin);
+const saved = restore(); all = saved.list; const last0 = all.find(c => c.id === saved.open);
+if (last0) load(last0);
+if (saved.draft) { // puede haber cambios a medias sobre el bicho abierto
+  touched = !!last0 && JSON.stringify([saved.draft.strokes, saved.draft.edits]) !== JSON.stringify([last0.strokes, last0.edits]);
+  if (!last0 || touched) { strokes = saved.draft.strokes; edits = saved.draft.edits; [lastW, lastH] = saved.draft.size; setSkin(saved.draft.skin in SKINS ? saved.draft.skin : skin); }
 }
 fit(); rebuild(); requestAnimationFrame(frame);
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); location.reload(); });

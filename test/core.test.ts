@@ -72,5 +72,5 @@ describe('física', () => {
       }
     }
   });
-  it('la carrera es idéntica siempre', () => { expect(fingerprint()).toBe(fingerprint()); expect(fingerprint()).toMatchInlineSnapshot(`"72e11639-59f26db0-d8c8008d-9d10d05e"`); });
+  it('la carrera es idéntica siempre', () => { expect(fingerprint()).toBe(fingerprint()); expect(fingerprint()).toMatchInlineSnapshot(`"8d5daadc-c236b9d2-158a058e-f13e9ad1"`); });
 });

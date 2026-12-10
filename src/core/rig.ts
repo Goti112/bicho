@@ -44,11 +44,10 @@ export function rig(sk: Skeleton): Rig | null {
     const ax = X[a] - X[m], ay = Y[a] - Y[m], bx = X[b] - X[m], by = Y[b] - Y[m];
     return atan2(ax * by - ay * bx, ax * bx + ay * by);
   };
-  const longest = (es: typeof edges) => es.reduce((a, b) => b.L > a.L ? b : a);
   for (let i = 0; i < n; i++) {
     const inc = edges.filter(e => e.u === i || e.v === i);
     if (inc.length < 2) continue;
-    const ref = inc.find(e => e.loop >= 0) ?? longest(inc), a = ref.u === i ? ref.v : ref.u, done = new Set([ref.loop]);
+    const ref = inc.find(e => e.loop >= 0) ?? inc[0], a = ref.u === i ? ref.v : ref.u, done = new Set([ref.loop]);
     for (const e of inc) {
       if (e === ref || (e.loop >= 0 && done.has(e.loop))) continue;
       if (e.loop >= 0) done.add(e.loop);
@@ -70,7 +69,7 @@ export function rig(sk: Skeleton): Rig | null {
     if (v > score) { score = v; headLoop = i; }
   }
   for (const i of every) if (X[i] - 2 * Y[i] > X[head] - 2 * Y[head]) head = i;
-  const main = edges.find(e => e.loop >= 0) ?? longest(edges), IN = SENSES + J;
+  const main = edges.find(e => e.loop >= 0) ?? edges[0], IN = SENSES + J;
   return {
     sk, n, x: Float64Array.from(X), y: Float64Array.from(Y), mass, w: mass.map(m => 1 / m), total,
     ca: Int32Array.from(ca), cb: Int32Array.from(cb), cl: Float64Array.from(cl),

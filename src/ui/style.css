@@ -44,6 +44,16 @@ label,legend{font-size:19px;font-weight:600;margin-bottom:8px;padding:0;display:
 #shout{position:absolute;top:27%;left:16px;right:16px;text-align:center;font-size:clamp(24px,4.4vw,44px);font-weight:650;line-height:1.1;text-shadow:0 3px 26px #04141f;opacity:0;transform:translateY(8px) scale(.97);transition:.3s;text-wrap:balance}
 #shout.on{opacity:1;transform:none}
 .dock{position:absolute;left:14px;right:14px;bottom:max(18px,env(safe-area-inset-bottom));display:grid;gap:10px}
+#options #latest{grid-column:1/-1}
+#card{justify-self:center;pointer-events:auto;background:#08303cf2;border-radius:20px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:center;max-width:920px;text-align:center}
+#card .up{color:var(--go)}
+h2{margin:0 0 14px;font-size:26px;font-weight:650;line-height:1.1}
+#mine[open]{display:flex;flex-direction:column;max-height:min(680px,calc(100dvh - 28px))}
+#mine ul{list-style:none;margin:0 -8px 12px;padding:6px 8px;display:grid;gap:10px;overflow:auto;overscroll-behavior:contain}
+#mine li{display:flex;gap:8px;align-items:stretch}
+.pick{flex:1;min-width:0;display:flex;align-items:center;gap:14px;text-align:left;padding:8px 14px 8px 8px;background:#041c25}.pick canvas{width:88px;height:64px;flex:none}
+.pick span{min-width:0}.pick b{display:block;font-size:19px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pick small{color:var(--soft);font-size:14px;line-height:1.25;display:block}
+.pick[aria-current]{border-color:var(--go)}.del{font-size:14px;padding:8px 12px;background:none}.del[data-sure]{background:#c8324a;border-color:#c8324a}
 #broken{position:fixed;inset:0;display:grid;place-content:center;padding:30px;text-align:center;font-size:20px;background:#04141f}#broken[hidden]{display:none}
 @media(max-width:640px){#skins{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 112px)}button{padding:9px 13px;min-height:44px;font-size:15px}#graph{width:130px;height:34px}#brain figcaption{font-size:12px}#stats{max-width:52vw}.main{padding-inline:20px}}
 @media(max-height:520px){#shout{top:12%}h1{font-size:28px}#hint{margin:0;font-size:15px}.dock{grid-auto-flow:column;justify-content:center}}

@@ -2,9 +2,12 @@ import type { Report, Start, ToWorker } from './worker';
 
 export interface Champion { genes: Float32Array; fitness: number; distance: number; gen: number }
 
+const STUCK = 70, REST = 220; // avisar de que no mejora; dejar de gastar batería
+
 /** Varios grupos evolucionan por separado, cada uno en su hilo, y de vez en cuando el mejor visita a los demás. */
 export class Trainer {
   gen = 0; tries = 0; best: Champion | null = null; history: number[] = [];
+  asleep = false; private step = -1e9; private lastGain = 0; private wanted = true;
   private workers: Worker[] = []; private last: (Report | undefined)[] = [];
 
   constructor(start: Omit<Start, 'size'>, pastTries = 0) {
@@ -26,6 +29,8 @@ export class Trainer {
     if (!this.workers.length) return; // ya se paró: resultado de un entrenamiento anterior
     this.last[i] = r; this.tries += r.size; this.gen = Math.max(this.gen, r.gen);
     if (!this.best || r.fitness > this.best.fitness) this.best = { genes: r.genes, fitness: r.fitness, distance: r.distance, gen: this.gen };
+    if (this.best.fitness > this.step + 0.1 + 0.04 * Math.abs(this.step)) { this.step = this.best.fitness; this.lastGain = this.gen; }
+    if (this.idle >= REST && !this.asleep) { this.asleep = true; this.apply(); }
     if (r.gen % 12 === 0 && this.best.genes !== r.genes) this.send(this.workers[i], { migrant: this.best.genes });
     if (this.history.length < this.gen) this.history.push(this.best.distance); else this.history[this.history.length - 1] = this.best.distance;
   }
@@ -33,6 +38,11 @@ export class Trainer {
     const each = Math.ceil(n / Math.max(1, this.workers.length));
     return this.last.flatMap(r => r ? r.sample.slice(0, each) : []).slice(0, n);
   }
-  run(on: boolean) { for (const w of this.workers) this.send(w, { run: on }); }
+  /** Generaciones seguidas sin mejorar de forma apreciable. */
+  get idle() { return this.gen - this.lastGain; }
+  get stuck() { return this.idle >= STUCK; }
+  private apply() { for (const w of this.workers) this.send(w, { run: this.wanted && !this.asleep }); }
+  run(on: boolean) { this.wanted = on; this.apply(); }
+  wake() { this.asleep = false; this.lastGain = this.gen; this.apply(); }
   stop() { for (const w of this.workers) w.terminate(); this.workers = []; }
 }

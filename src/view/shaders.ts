@@ -149,12 +149,12 @@ void main(){
   vec3 hv3=normalize(vec3(-.35,-.8,.5)+vec3(0,0,1)); c+=vec3(1.)*pow(max(dot(n,hv3),0.),60.)*.75;            // brillo húmedo
   if(uEye.z>0.){
     for(int s=-1;s<=1;s+=2){
-      vec2 p=vP-uEye.xy-vec2(float(s)*uEye.z*.92,0.); vec2 R=vec2(uEye.z*.84,uEye.z*max(.08,uFace.x)); float w=oval(p,R);
+      vec2 p=vP-uEye.xy-vec2(float(s)*uEye.z*.92,0.); vec2 R=vec2(uEye.z*.84,uEye.z*max(.13,uFace.x)); float w=oval(p,R);
       c*=mix(1.,.55,smoothstep(uEye.z*.3,0.,w)*step(0.,w)*.7);
       vec3 ey=mix(vec3(.80,.90,.95),vec3(1.12),smoothstep(-R.y,R.y*.2,-p.y+R.y*.3)); vec2 pu=p-uLook.xy*uEye.z*.34; float pr=length(pu)-uEye.z*.47;
       ey=mix(ey,vec3(.02,.04,.07),smoothstep(e,-e,pr)); ey+=vec3(1.2)*smoothstep(e,-e,length(pu-vec2(-.15,-.19)*uEye.z)-uEye.z*.13);
       float lid=p.y+uEye.z*(1.02-.85*uFace.y)-float(s)*p.x*.55*uFace.y; ey=mix(uFlesh*.9,ey,smoothstep(-e,e,lid));
-      c=mix(c,ey,smoothstep(e,-e,w)); }
+      ey=mix(vec3(.03,.06,.08),ey,smoothstep(.1,.4,uFace.x)); c=mix(c,ey,smoothstep(e,-e,w)); }
     vec2 m=vP-uEye.xy-vec2(uEye.z*.18,uEye.z*1.42); float o1=uFace.z, bend=mix(1.,-1.,uFace.y); m.y+=bend*m.x*m.x*1.1/uEye.z;
     float md=oval(m,vec2(uEye.z*.52,uEye.z*(.09+.4*o1))); vec3 mc=mix(vec3(.10,.02,.05),vec3(.95,.35,.4),smoothstep(0.,uEye.z*.3,m.y)*o1);
     c=mix(c,mc,smoothstep(e,-e,md)*step(body,0.));
