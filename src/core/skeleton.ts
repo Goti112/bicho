@@ -95,22 +95,32 @@ export function sketch(input: Pt[][], edits: Edit[] = []): { skeleton: Skeleton;
   if (!chains.length) return null;
 
   const swap = (from: number, to: number) => { for (const c of chains) c.ids = c.ids.map(i => i === from ? to : i); };
-  for (const c of chains) if (!c.closed) for (const last of [false, true]) {
-    const id = c.ids[last ? c.ids.length - 1 : 0], other = c.ids[last ? 0 : c.ids.length - 1];
-    if (chains.some(k => k !== c && k.ids.includes(id))) continue;
+  // cada línea se pega por su raíz; la otra punta solo se pega a un cuerpo, para no soldar dos pies que se tocan
+  const target = (c: Chain, last: boolean) => {
+    const id = c.ids[last ? c.ids.length - 1 : 0];
     let best: { d: number; q: Pt; k: Chain; i: number; u: number; v: number } | null = null;
     for (const k of chains) if (k !== c) {
       const n = k.ids.length;
       for (let i = 0; i < (k.closed ? n : n - 1); i++) {
         const u = k.ids[i], v = k.ids[(i + 1) % n], r = nearest(P[id], P[u], P[v]);
-        if (!best || r.d < best.d) best = { ...r, k, i, u, v };
+        if (!best || r.d < best.d - 1e-9 || (k.closed && !best.k.closed && r.d < S * 0.09)) best = { ...r, k, i, u, v };
       }
     }
-    if (!best || best.d > (tucked.has(id) ? S : S * 0.09)) continue;
-    let to = dist(best.q, P[best.u]) < S * 0.05 ? best.u : dist(best.q, P[best.v]) < S * 0.05 ? best.v : -1;
-    if (to === other || to === id) continue;
-    if (to < 0) { to = add(best.q); best.k.ids.splice(best.i + 1, 0, to); }
-    swap(id, to);
+    return best && best.d <= (tucked.has(id) ? S : S * 0.09) ? best : null;
+  };
+  for (const c of chains) if (!c.closed) {
+    const rank = (last: boolean) => { const t = target(c, last); return !t ? 9 : (tucked.has(c.ids[last ? c.ids.length - 1 : 0]) ? 0 : t.k.closed ? 1 : 2) + t.d / S; };
+    let rooted = false;
+    for (const last of rank(true) < rank(false) ? [true, false] : [false, true]) {
+      const id = c.ids[last ? c.ids.length - 1 : 0], other = c.ids[last ? 0 : c.ids.length - 1];
+      if (chains.some(k => k !== c && k.ids.includes(id))) { rooted = true; continue; } // ya se pegó otra línea aquí
+      const best = target(c, last);
+      if (!best || (rooted && !best.k.closed)) continue;
+      let to = dist(best.q, P[best.u]) < S * 0.05 ? best.u : dist(best.q, P[best.v]) < S * 0.05 ? best.v : -1;
+      if (to === other || to === id) continue;
+      if (to < 0) { to = add(best.q); best.k.ids.splice(best.i + 1, 0, to); }
+      swap(id, to); rooted = true;
+    }
   }
   for (;;) { // piezas sueltas: se unen por donde estén más cerca
     const root = new Map<number, number>();

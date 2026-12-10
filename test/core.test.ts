@@ -40,6 +40,14 @@ describe('esqueleto', () => {
     for (let k = 0; k < nodes.length; k++) for (const c of chains) if (c.ids.some(i => reach.has(i))) c.ids.forEach(i => reach.add(i));
     expect(reach.size).toBe(nodes.length);
   });
+  it('dos patas cuyos pies se tocan siguen siendo dos patas', () => {
+    const { chains } = sketch([ring(200, 100, 60), line(170, 150, 200, 260), line(230, 150, 203, 260)])!.skeleton, legs = chains.filter(c => !c.closed);
+    expect(legs.length).toBe(2); expect(legs[0].ids.some(i => legs[1].ids.includes(i))).toBe(false);
+  });
+  it('un cuello une cuerpo y cabeza por las dos puntas', () => {
+    const { chains } = sketch([ring(100, 200, 50), ring(230, 80, 25), line(140, 165, 212, 98), line(90, 245, 80, 320)])!.skeleton, inLoops = new Set(chains.filter(c => c.closed).flatMap(c => c.ids));
+    expect(chains.some(c => !c.closed && inLoops.has(c.ids[0]) && inLoops.has(c.ids[c.ids.length - 1]))).toBe(true);
+  });
   it('un ojo dibujado dentro no cuenta', () => {
     const body = [ring(100, 100, 50), line(80, 140, 70, 230), line(120, 140, 130, 230)];
     expect(sketch([...body, ring(110, 90, 10)])!.skeleton).toEqual(sketch(body)!.skeleton);
