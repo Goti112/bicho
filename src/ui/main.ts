@@ -9,6 +9,7 @@ import { SKINS, type SkinId } from '../view/palettes';
 import { Renderer } from '../view/renderer';
 import { metres, versus, Stage, type Label } from '../view/stage';
 import { kinship, restore, revert, store, tweak, type Creature, type Kinship } from './creatures';
+import { Lab } from './lab';
 import { fillList } from './list';
 import { drawBrain, drawGraph } from './panels';
 import { Sound } from './sound';
@@ -128,7 +129,9 @@ dialog.onclose = () => {
 };
 
 // ───────── mis bichos ─────────
-function toDraw() { leave(); renderer.fade = 0; renderer.setWorld('llano'); $('shout').classList.remove('on'); document.body.dataset.screen = 'draw'; }
+const lab = new Lab($('lab'), on => document.body.classList.toggle('lab', on));
+button('brain').onclick = () => lab.open();
+function toDraw() { lab.close(); leave(); renderer.fade = 0; renderer.setWorld('llano'); $('shout').classList.remove('on'); document.body.dataset.screen = 'draw'; }
 function blank() { toDraw(); open = null; strokes = []; edits = []; nameBox.value = ''; touched = false; setTweak(false); rebuild(); save(); }
 /** Pone un bicho guardado en el lienzo tal como se dibujó. */
 function load(c: Creature) { open = c; strokes = structuredClone(c.strokes); edits = structuredClone(c.edits); [lastW, lastH] = c.size; nameBox.value = c.name; touched = false; setSkin(c.skin); setTweak(false); fit(); rebuild(); }
@@ -158,7 +161,7 @@ let base = 0; // generaciones de sesiones anteriores en este mundo
 const say = (text: string, ms: number) => { const el = $('shout'); el.textContent = text; el.classList.add('on'); clearTimeout(shoutTimer); shoutTimer = window.setTimeout(() => el.classList.remove('on'), ms); };
 function leave() {
   if (stage) { remember(); kept = stage.options; }
-  trainer?.stop(); trainer = null; stage = null;
+  trainer?.stop(); trainer = null; stage = null; lab.detach();
 }
 function enter(world: WorldId) {
   if (!body || !made || !open) return;
@@ -168,6 +171,7 @@ function enter(world: WorldId) {
   trainer = new Trainer({ skeleton: made.skeleton, world, seed }, known?.tries);
   stage = new Stage(body, world, trainer, SKINS[skin], { mind: seed, first: known?.first, gens: base, record: known?.record ?? 0, rival: oldMind && oldRig ? { rig: oldRig, genes: oldMind } : undefined }, sound, say);
   if (options) stage.options = options;
+  lab.attach(stage, trainer, made.skeleton);
   renderer.setWorld(world); document.body.dataset.screen = 'train';
   $('who').textContent = open.name;
   for (const b of $('switch').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.world === world));
@@ -208,7 +212,7 @@ function fit() {
     const k = Math.min(1, w * 0.9 / (x1 - x0), h * 0.55 / (y1 - y0)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, move = (p: Pt): Pt => [w / 2 + (p[0] - cx) * k, h * 0.46 + (p[1] - cy) * k];
     strokes = strokes.map(s => s.map(move)); edits = edits.map(e => ({ from: move(e.from), to: move(e.to) })); current = null; rebuild();
   }
-  lastW = w; lastH = h; renderer.resize(w, h); const d = Math.min(2, devicePixelRatio || 1); over.width = w * d; over.height = h * d; pen.setTransform(d, 0, 0, d, 0, 0);
+  lastW = w; lastH = h; renderer.resize(w, h); lab.layout(); const d = Math.min(2, devicePixelRatio || 1); over.width = w * d; over.height = h * d; pen.setTransform(d, 0, 0, d, 0, 0);
 }
 addEventListener('resize', fit);
 
@@ -261,10 +265,10 @@ function adapt(dt: number) { // si no llega a ~45 fps de forma sostenida, baja l
 function frame(ms: number) {
   const time = ms / 1000, gap = time - last, dt = Math.min(0.05, gap); last = time; adapt(gap); pen.clearRect(0, 0, renderer.width, renderer.height);
   if (stage && trainer) {
-    stage.update(dt); drawLabels(stage.draw(renderer, time));
+    stage.update(dt); drawLabels(stage.draw(renderer, time)); lab.overlay(pen, stage.camera(renderer.width, renderer.height)); lab.draw(time, dt);
     if (++frames % 3 === 0) {
       $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = stage.lead ? `Generación ${stage.gen} · ${trainer.tries.toLocaleString('es-ES')} intentos` : 'Naciendo…';
-      drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (stage.lead) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card();
+      drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (stage.lead && !lab.isOpen) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card();
     }
   } else drawSketch(time);
   requestAnimationFrame(frame);

@@ -1,0 +1,266 @@
+import { anatomy, describeGene, type Anatomy } from '../core/anatomy';
+import { HIDDEN } from '../core/rig';
+import type { Sim } from '../core/sim';
+import type { Skeleton } from '../core/skeleton';
+import type { Trainer } from '../train/trainer';
+import type { Answer, Ask } from '../train/probe';
+import type { Camera } from '../view/renderer';
+import { metres, type Stage } from '../view/stage';
+
+// un color fijo por extremidad; orden y tonos validados para daltonismo sobre este fondo
+const LIMBS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'], OTHER = '#8fa5a8';
+const INK = '#f2fffb', SOFT = '#b4d6d6', GRID = 'rgba(255,255,255,.12)', FONT = '"Fredoka Variable", sans-serif';
+const POS: [number, number, number] = [255, 212, 94], NEG: [number, number, number] = [120, 190, 255], MID: [number, number, number] = [70, 96, 104];
+const rgba = (c: number[], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const signed = (v: number) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2).replace('.', ',');
+const num = (v: number, d = 1) => v.toFixed(d).replace('.', ',');
+const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
+
+type Tab = 'cerebro' | 'pasos' | 'evolucion';
+const SPAN = 300; // 5 s de memoria a 60 pasos por segundo
+interface Spot { x: number; y: number; r: number }
+
+/** El laboratorio: ver el cerebro, los músculos y la evolución por dentro, y apagar piezas a ver qué pasa. */
+export class Lab {
+  isOpen = false; tab: Tab = 'cerebro';
+  private stage: Stage | null = null; private trainer: Trainer | null = null; private skeleton: Skeleton | null = null; private body: Anatomy | null = null;
+  private pinned = -1; private hover = -1; private mouse: { x: number; y: number } | null = null; private spots: Spot[] = []; private order: number[] = []; private place = new Int32Array(0); // orden en pantalla: por extremidad
+  private feet: Uint8Array[] = []; private muscles: Float32Array[] = []; private speed: number[] = []; private level: number[] = []; private trail: [number, number][] = []; private push: Float32Array = new Float32Array(0);
+  private useIn = new Float32Array(0); private useHid = new Float32Array(HIDDEN); private lastX = 0;
+  private probe: Worker | null = null; private asked = 0; private answer: Answer | null = null; private askedFor: Float32Array | null = null;
+  private genes: Float32Array | null = null; private flash = new Float32Array(0); private info = ''; private readonly canvas: HTMLCanvasElement; private readonly g: CanvasRenderingContext2D;
+
+  constructor(private readonly root: HTMLElement, private readonly onToggle: (open: boolean) => void) {
+    this.canvas = root.querySelector('canvas')!; this.g = this.canvas.getContext('2d')!;
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+    tabs.forEach((t, i) => {
+      t.onclick = () => this.show(t.dataset.tab as Tab);
+      t.onkeydown = e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { const n = tabs[(i + d + tabs.length) % tabs.length]; n.focus(); n.click(); } };
+    });
+    root.querySelector<HTMLElement>('.close')!.onclick = () => this.close();
+    root.querySelector<HTMLElement>('#xray')!.onclick = e => { const b = e.currentTarget as HTMLElement, on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); if (this.stage) this.stage.xray = on; };
+    const place = (e: PointerEvent) => { const r = this.canvas.getBoundingClientRect(); this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; this.hover = this.near(this.mouse, e.pointerType === 'mouse' ? 14 : 24); this.canvas.style.cursor = this.hover >= 0 ? 'pointer' : ''; };
+    this.canvas.onpointermove = place; this.canvas.onpointerleave = () => { this.mouse = null; this.hover = -1; };
+    this.canvas.onpointerdown = e => { place(e); if (this.tab === 'cerebro') this.pinned = this.hover === this.pinned ? -1 : this.hover; if (e.pointerType !== 'mouse') this.hover = -1; };
+    this.canvas.onkeydown = e => {
+      if (this.tab !== 'cerebro' || !this.stage) return; const n = this.units, d = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+      if (d) { e.preventDefault(); this.pinned = this.order[((this.pinned < 0 ? (d > 0 ? -1 : 0) : this.place[this.pinned]) + d + n) % n]; } else if ((e.key === 'Enter' || e.key === ' ') && this.pinned >= 0) { e.preventDefault(); this.flip(this.pinned); }
+    };
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && this.isOpen && !document.querySelector('dialog[open]')) this.close(); });
+  }
+  private get units() { const r = this.stage!.rig; return r.IN + HIDDEN + r.J; }
+  private get focus() { return this.hover >= 0 && this.tab === 'cerebro' ? this.hover : this.pinned; }
+
+  /** Se llama al empezar a entrenar un bicho o cambiar de mundo. */
+  attach(stage: Stage, trainer: Trainer, skeleton: Skeleton) {
+    this.stage = stage; this.trainer = trainer; this.skeleton = skeleton; this.body = anatomy(stage.rig); this.sort(); this.pinned = this.hover = -1; this.answer = this.askedFor = this.genes = null;
+    this.useIn = new Float32Array(stage.rig.IN); this.useHid.fill(0); this.push = new Float32Array(stage.rig.n); this.flash = new Float32Array(stage.rig.genes); this.clear();
+    stage.onTick = s => { if (this.isOpen) this.listen(s); }; stage.onRound = () => { this.clear(); this.ask(); }; this.layout();
+  }
+  private sort() {
+    const { IN, J } = this.stage!.rig, js = this.body!.joints, byLimb = Array.from({ length: J }, (_, j) => j).sort((a, b) => js[a].limb - js[b].limb || a - b);
+    this.order = [...Array.from({ length: IN - J }, (_, i) => i), ...byLimb.map(j => IN - J + j), ...Array.from({ length: HIDDEN }, (_, h) => IN + h), ...byLimb.map(j => IN + HIDDEN + j)];
+    this.place = new Int32Array(this.order.length); this.order.forEach((u, i) => { this.place[u] = i; });
+  }
+  detach() { this.stage = null; this.trainer = null; }
+  open() { if (!this.stage) return; this.isOpen = true; this.root.hidden = false; this.layout(); this.ask(); this.onToggle(true); this.root.querySelector<HTMLElement>('[aria-selected=true]')!.focus(); }
+  close() {
+    if (!this.isOpen) return; this.isOpen = false; this.root.hidden = true; if (this.stage?.trial) this.stage.experiment(null);
+    this.layout(); this.probe?.terminate(); this.probe = null; this.askedFor = null; this.onToggle(false);
+  }
+  show(tab: Tab) {
+    this.tab = tab; this.hover = -1; this.info = ''; this.root.dataset.tab = tab;
+    for (const t of this.root.querySelectorAll<HTMLElement>('[role=tab]')) { const on = t.dataset.tab === tab; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; }
+    this.canvas.tabIndex = tab === 'cerebro' ? 0 : -1;
+  }
+  /** Le deja sitio al bicho en la parte de pantalla que no tapa el panel. */
+  layout() {
+    if (!this.stage) return; const box = this.root.getBoundingClientRect(), side = innerWidth >= 900;
+    this.stage.inset = this.isOpen ? { right: side ? box.width : 0, bottom: side ? 0 : box.height } : { right: 0, bottom: 0 };
+    this.stage.xray = this.isOpen && this.root.querySelector('#xray')!.getAttribute('aria-pressed') === 'true';
+  }
+  private clear() { this.feet = []; this.muscles = []; this.speed = []; this.level = []; this.trail = []; this.push.fill(0); }
+
+  // ───────── escuchar ─────────
+  private listen(s: Sim) {
+    const { rig } = s, limbs = this.body!.limbs, [x, y] = s.center();
+    this.feet.push(Uint8Array.from(limbs, l => s.touch[l.ids[l.ids.length - 1]])); this.muscles.push(Float32Array.from(s.output));
+    this.speed.push(this.speed.length ? (x - this.lastX) * 60 : 0); this.lastX = x; this.level.push(s.tilt); this.trail.push([x, y]);
+    for (const a of [this.feet, this.muscles, this.speed, this.level]) if (a.length > SPAN) a.shift(); if (this.trail.length > 90) this.trail.shift();
+    for (let i = 0; i < rig.n; i++) this.push[i] = Math.max(this.push[i] * 0.86, Math.min(1, s.impact[i] * 60));
+    for (let i = 0; i < rig.IN; i++) this.useIn[i] += (Math.abs(s.input[i]) - this.useIn[i]) * 0.02;
+    for (let h = 0; h < HIDDEN; h++) this.useHid[h] += (Math.abs(s.hidden[h]) - this.useHid[h]) * 0.02;
+  }
+  private ask() {
+    const s = this.stage, genes = s?.trial?.genes ?? s?.lead?.genes; if (!this.isOpen || !s || !genes || genes === this.askedFor) return;
+    if (!this.probe) { this.probe = new Worker(new URL('../train/probe.ts', import.meta.url), { type: 'module' }); this.probe.onmessage = (e: MessageEvent<Answer>) => { if (e.data.id === this.asked) this.answer = e.data; }; }
+    this.askedFor = genes; this.probe.postMessage({ id: ++this.asked, skeleton: this.skeleton!, world: s.world, genes } satisfies Ask);
+  }
+  private loss(u: number) { return this.answer ? this.answer.whole - this.answer.without[u] : null; }
+  private muted(u: number) { return !!this.stage?.trial?.mute[u]; }
+  private flip(u: number) {
+    const s = this.stage!; if (u < 0) return; const mute = s.trial ? s.trial.mute.slice() : new Uint8Array(this.units); mute[u] ^= 1; s.experiment(mute.some(v => v) ? mute : null);
+  }
+
+  // ───────── palabras ─────────
+  private name(u: number) { const { IN } = this.stage!.rig, b = this.body!; return u < IN ? b.senses[u] : u < IN + HIDDEN ? `Neurona ${u - IN + 1}` : b.joints[u - IN - HIDDEN].name; }
+  private wIn(h: number, i: number) { return this.stage!.lead!.genes[h * (this.stage!.rig.IN + 1) + i]; }
+  private wOut(j: number, h: number) { return this.stage!.lead!.genes[HIDDEN * (this.stage!.rig.IN + 1) + j * (HIDDEN + 1) + h]; }
+  private top(n: number, f: (i: number) => number) { return Array.from({ length: n }, (_, i) => i).sort((a, b) => f(b) - f(a)).slice(0, 2); }
+  private explain(u: number): string {
+    const { IN, J } = this.stage!.rig, both = (a: number[], n: (i: number) => string) => a.map(n).join(' y ');
+    const heard = (h: number) => this.top(IN, i => Math.abs(this.wIn(h, i)) * this.useIn[i]).map(i => lower(this.body!.senses[i])).join(' y ');
+    const what = u < IN ? `Lo usan sobre todo ${both(this.top(HIDDEN, h => Math.abs(this.wIn(h, u))), h => `la neurona ${h + 1}`)}.`
+      : u < IN + HIDDEN ? `Escucha sobre todo ${heard(u - IN)}. Mueve ${both(this.top(J, j => Math.abs(this.wOut(j, u - IN))), j => lower(this.body!.joints[j].name))}.`
+      : `Le dan órdenes sobre todo ${both(this.top(HIDDEN, h => Math.abs(this.wOut(u - IN - HIDDEN, h)) * this.useHid[h]), h => `la neurona ${h + 1}`)}.`;
+    const l = this.loss(u), cost = l === null ? 'Midiendo cuánto hace falta…' : l > 0.3 ? `Sin esto corre ${metres(l)} m menos.` : l < -0.3 ? `Sin esto correría ${metres(-l)} m más.` : 'Si falta, casi no se nota.';
+    return `${what} ${cost}`;
+  }
+  private write() {
+    const s = this.stage!, r = s.rig, u = this.focus, off = s.trial ? s.trial.mute.reduce((a, b) => a + b, 0) : 0; let title = '', text = ''; const actions: [string, () => void][] = [];
+    if (this.tab === 'cerebro') {
+      const race = s.trialDelta === null ? 'Corre contra el mismo cerebro entero.' : `Ha quedado a ${metres(Math.abs(s.trialDelta))} m ${s.trialDelta < 0 ? 'por detrás' : 'por delante'} del cerebro entero.`;
+      if (u >= 0 && this.muted(u)) { title = `${this.name(u)}: ${off > 1 ? `apagado, con ${off - 1} más` : 'apagado'}`; text = race; }
+      else if (u >= 0) { title = this.name(u); text = this.explain(u); }
+      else if (off) { title = off === 1 ? '1 pieza apagada' : `${off} piezas apagadas`; text = race; }
+      else { title = `${(r.IN * HIDDEN + HIDDEN * r.J).toLocaleString('es-ES')} conexiones`; text = 'Toca una pieza para saber qué hace, y apágala a ver qué pasa. El anillo mide los metros que se pierden sin ella.'; }
+      if (this.pinned >= 0) { const p = this.pinned; actions.push([this.muted(p) ? 'Encender' : 'Apagar', () => this.flip(p)]); }
+      if (off) actions.push(['Encender todo', () => s.experiment(null)]);
+    } else if (this.tab === 'pasos') {
+      const n = Math.max(1, this.speed.length), mean = (a: number[]) => a.reduce((p, q) => p + q, 0) / n, legs = this.body!.limbs.map((l, i) => l.leg ? i : -1).filter(i => i >= 0);
+      let steps = 0, air = 0; this.feet.forEach((f, k) => { if (!f.some(v => v)) air++; for (const i of legs) if (k && f[i] && !this.feet[k - 1][i]) steps++; });
+      title = `${num(Math.max(0, mean(this.speed)))} m/s`; text = `${num(steps / n * 60)} pasos por segundo · ${Math.round(air / n * 100)} % del tiempo sin apoyar ninguna punta · ${Math.round(mean(this.level.map(Math.abs)) * 57.3)}° de inclinación media`;
+    } else {
+      const t = this.trainer!, first = s.first, best = t.best?.genes; let same = 0; if (first && best) for (let k = 0; k < best.length; k++) if (best[k] === first[k]) same++;
+      title = `${r.genes} genes`; text = `El mejor conserva ${best ? Math.round(same / best.length * 100) : 100} % de los del primer intento. Cada cuadro es uno. Para ganar cuenta avanzar, y también ir erguido.`;
+    }
+    const key = title + text + actions.map(a => a[0]); if (key === this.info) return; this.info = key;
+    const box = this.root.querySelector('.info')!, p = box.querySelector('p')!, b = document.createElement('b'); b.textContent = title; p.replaceChildren(b, ` ${text}`);
+    const row = box.querySelector('div')!; row.replaceChildren(...actions.map(([label, run]) => { const x = document.createElement('button'); x.textContent = label; x.onclick = run; return x; }));
+  }
+
+  // ───────── dibujar ─────────
+  private near(p: { x: number; y: number }, reach: number) { let best = -1, d = reach; if (this.tab === 'cerebro') this.spots.forEach((s, i) => { const q = Math.hypot(s.x - p.x, s.y - p.y); if (q < d) { d = q; best = i; } }); return best; }
+  private color(limb: number) { return LIMBS[limb] ?? OTHER; }
+  private skip = false; private shown = '';
+  draw(time: number, dt: number) {
+    if (!this.isOpen || !this.stage?.lead || !this.trainer) return;
+    const c = this.canvas, d = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight, W = Math.round(w * d), H = Math.round(h * d); if (!w || !h) return;
+    // el cerebro piensa 30 veces por segundo: dibujarlo más a menudo solo gasta batería
+    const view = `${this.tab} ${this.focus} ${W} ${H}`; this.skip = !this.skip && this.tab === 'cerebro' && view === this.shown; if (this.skip) return; this.shown = view;
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    this.g.setTransform(d, 0, 0, d, 0, 0); this.g.clearRect(0, 0, w, h); this.g.textBaseline = 'middle';
+    if (this.tab === 'cerebro') this.drawBrain(w, h, time); else if (this.tab === 'pasos') this.drawSteps(w, h); else this.drawEvolution(w, h, dt);
+    this.write();
+  }
+  private text(t: string, x: number, y: number, size = 13, color = SOFT, align: CanvasTextAlign = 'left', weight = 500) { const g = this.g; g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); }
+
+  private drawBrain(w: number, h: number, time: number) {
+    const g = this.g, s = this.stage!.lead!, { IN, J } = s.rig, n = IN + HIDDEN + J, small = w < 520, top = 26, H = h - top - 6, xs = small ? [w * 0.3, w * 0.52, w * 0.7] : [w * 0.27, w * 0.52, w * 0.74];
+    const at = (u: number): Spot => {
+      const o = this.place[u], [l, i, m] = o < IN ? [0, o, IN] : o < IN + HIDDEN ? [1, o - IN, HIDDEN] : [2, o - IN - HIDDEN, J], row = H / m;
+      return { x: xs[l], y: top + (i + 0.5) * row, r: l === 1 ? Math.min(11, row * 0.3) : Math.max(2.5, Math.min(7, row / 2 - 5)) };
+    };
+    const P = this.spots = Array.from({ length: n }, (_, u) => at(u)), f = this.focus, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.text('Siente', xs[0], 10, 14, INK, 'center', 600); this.text('Piensa', xs[1], 10, 14, INK, 'center', 600); this.text('Mueve', xs[2], 10, 14, INK, 'center', 600);
+    g.lineCap = 'round';
+    // agrupadas por color e intensidad: unas pocas pasadas en vez de cientos
+    const lines = new Map<number, Path2D>(), dots = [new Path2D(), new Path2D()], LV = 8;
+    const wire = (a: number, b: number, w: number, x: number, seed: number) => {
+      const v = w * (f === a || f === b ? Math.sign(x || 1) * Math.max(0.6, Math.abs(x)) : x); // al elegir una pieza, sus conexiones se ven aunque esté callada
+
+      const mine = f < 0 || f === a || f === b, m = Math.min(1, Math.abs(v) * 0.55); if (!mine ? m < 0.12 : m < 0.05) return;
+      const p = P[a], q = P[b], mx = (p.x + q.x) / 2, side = v > 0 ? 0 : 1, key = side * 100 + (mine ? 1 + Math.round(m * LV) : 0);
+      let path = lines.get(key); if (!path) lines.set(key, path = new Path2D()); path.moveTo(p.x, p.y); path.bezierCurveTo(mx, p.y, mx, q.y, q.x, q.y);
+      if (mine && m > 0.22 && !still) { // el impulso viaja por la conexión
+        const t = (time * 1.1 + seed * 0.618) % 1, k = 1 - t, x = k * k * k * p.x + 3 * k * k * t * mx + 3 * k * t * t * mx + t * t * t * q.x, y = k * k * k * p.y + 3 * k * k * t * p.y + 3 * k * t * t * q.y + t * t * t * q.y;
+        const R = 1 + m * 2.2; dots[side].moveTo(x + R, y); dots[side].arc(x, y, R, 0, 7);
+      }
+    };
+    for (let a = 0; a < HIDDEN; a++) for (let i = 0; i < IN; i++) wire(i, IN + a, this.wIn(a, i), s.input[i], a * 31 + i);
+    for (let j = 0; j < J; j++) for (let a = 0; a < HIDDEN; a++) wire(IN + a, IN + HIDDEN + j, this.wOut(j, a), s.hidden[a], j * 17 + a * 7);
+    for (const [key, path] of [...lines].sort((a, b) => a[0] % 100 - b[0] % 100)) { const k = key % 100, m = (k - 1) / LV; g.strokeStyle = rgba(key < 100 ? POS : NEG, k ? 0.07 + m * (f < 0 ? 0.55 : 0.85) : 0.05); g.lineWidth = k ? 0.6 + m * 2.6 : 0.8; g.stroke(path); }
+    dots.forEach((p, i) => { g.fillStyle = rgba(i ? NEG : POS, 0.95); g.fill(p); });
+    const all = this.answer ? Math.max(1, Math.abs(this.answer.whole)) : 1;
+    for (let u = 0; u < n; u++) {
+      const p = P[u], v = u < IN ? s.input[u] : u < IN + HIDDEN ? s.hidden[u - IN] : s.output[u - IN - HIDDEN], m = Math.min(1, Math.abs(v)), c = v > 0 ? POS : NEG, off = this.muted(u), l = this.loss(u);
+      g.fillStyle = '#061c26'; g.beginPath(); g.arc(p.x, p.y, p.r + 2, 0, 7); g.fill();
+      g.fillStyle = off ? '#33454b' : rgba(MID.map((k, i) => k + (c[i] - k) * m), 1); g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
+      if (l !== null && l > 0.3 && !off) { g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, p.r + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, l / all)); g.stroke(); }
+      if (off) { g.strokeStyle = '#ff7f98'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(p.x - 5, p.y - 5); g.lineTo(p.x + 5, p.y + 5); g.moveTo(p.x + 5, p.y - 5); g.lineTo(p.x - 5, p.y + 5); g.stroke(); }
+      if (u === f) { g.strokeStyle = '#ffd45e'; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x, p.y, p.r + 8, 0, 7); g.stroke(); }
+    }
+    // nombres: todos si caben; si no, por grupos y el de la pieza elegida
+    const label = (u: number, right: boolean) => {
+      const p = P[u], limb = u < 10 ? -1 : this.body!.joints[u < IN ? u - 10 : u - IN - HIDDEN].limb, x = p.x + (right ? 1 : -1) * (p.r + 12), t = this.name(u).replace(/^Ángulo (.)/, (_, c: string) => c.toUpperCase()), size = small ? 11 : 13;
+      if (limb >= 0) { g.fillStyle = this.color(limb); g.beginPath(); g.arc(x + (right ? 3 : -3), p.y, 4, 0, 7); g.fill(); }
+      this.text(t, x + (right ? 1 : -1) * (limb >= 0 ? 12 : 0), p.y, size, u === f ? INK : SOFT, right ? 'left' : 'right', u === f ? 600 : 500);
+    };
+    if (H / IN >= 12.5) for (let u = 0; u < IN; u++) label(u, false);
+    else {
+      for (const [a, b, t] of [[0, 3, 'Ritmo'], [4, 5, 'Equilibrio'], [6, 7, 'Apoyos'], [8, 9, 'Cuesta'], [10, IN - 1, 'Ángulos']] as const) { const x = xs[0] - 14; g.strokeStyle = GRID; g.lineWidth = 2; g.beginPath(); g.moveTo(x, P[a].y - 3); g.lineTo(x, P[b].y + 3); g.stroke(); this.text(t, x - 6, (P[a].y + P[b].y) / 2, 12, SOFT, 'right'); }
+    }
+    if (H / J >= 12.5) for (let j = 0; j < J; j++) label(IN + HIDDEN + j, true);
+  }
+
+  private drawSteps(w: number, h: number) {
+    const g = this.g, rows = this.body!.limbs.map((l, i) => ({ l, i, js: this.body!.joints.map((j, k) => j.limb === i ? k : -1).filter(k => k >= 0) })).filter(r => r.js.length), left = 78, right = w - 10, top = 26, bottom = h - 24, H = Math.min(96, (bottom - top) / rows.length), X = (k: number) => right - (this.muscles.length - 1 - k) / SPAN * (right - left);
+    this.text('Líneas: fuerza de cada músculo. Banda: la punta toca el suelo.', w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
+    const end = top + H * rows.length; for (let s = 0; s <= 5; s++) { const x = right - s / 5 * (right - left); g.fillStyle = GRID; g.fillRect(x, top, 1, end - top); this.text(s ? `−${s} s` : 'ahora', x, end + 12, 12, SOFT, s ? 'center' : 'right'); }
+    rows.forEach(({ l, i, js }, r) => {
+      const y = top + r * H, mid = y + (H - 14) / 2, amp = (H - 24) / 2, c = this.color(i); g.fillStyle = c; g.beginPath(); g.arc(6, mid, 5, 0, 7); g.fill(); this.text(l.name, 18, mid, 14, INK, 'left', 600);
+      g.fillStyle = GRID; g.fillRect(left, mid, right - left, 1);
+      js.forEach((j, k) => { g.strokeStyle = c; g.globalAlpha = k ? 0.6 : 1; g.lineWidth = k ? 1.5 : 2.5; if (k > 1) g.setLineDash([4, 4]); g.beginPath(); this.muscles.forEach((m, t) => g.lineTo(X(t), mid - m[j] * amp)); g.stroke(); g.setLineDash([]); }); g.globalAlpha = 1;
+      g.fillStyle = c; let from = -1; for (let t = 0; t <= this.feet.length; t++) { const on = t < this.feet.length && this.feet[t][i]; if (on && from < 0) from = t; if (!on && from >= 0) { g.beginPath(); g.roundRect(X(from), y + H - 12, Math.max(3, X(t - 1) - X(from)), 7, 3); g.fill(); from = -1; } }
+    });
+    const m = this.mouse; if (m && m.x > left && m.x < right && m.y > top && m.y < end) {
+      const k = this.muscles.length - 1 - Math.round((right - m.x) / (right - left) * SPAN), row = rows[Math.floor((m.y - top) / H)]; g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(m.x, top, 1, end - top);
+      if (k >= 0 && row) this.tip([`${row.l.name}, hace ${num((this.muscles.length - 1 - k) / 60)} s`, ...row.js.map(j => `${this.body!.joints[j].name.split(' · ')[0]}: ${signed(this.muscles[k][j])}`), this.feet[k][row.i] ? 'Tocando el suelo' : 'En el aire'], m.x, m.y, w, h);
+    }
+  }
+
+  private drawEvolution(w: number, h: number, dt: number) {
+    const g = this.g, t = this.trainer!, cloud = t.cloud, hist = t.history, left = 40, right = w - 12, top = 26, cols = Math.max(24, Math.floor((w - 4) / 13)), genes = t.best?.genes, rowsN = Math.ceil(this.stage!.rig.genes / cols), cell = Math.min(14, (w - 4) / cols), dna = Math.min(h * 0.42, rowsN * cell), ch = dna / rowsN, bottom = h - dna - 46;
+    this.text('Cada punto, un intento. La línea, el que va ganando.', w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
+    const N = Math.max(10, hist.length), max = Math.max(2, ...hist, ...cloud.slice(-1).flat()) * 1.08, min = -max * 0.18, X = (k: number) => left + (k + 0.5) / N * (right - left), Y = (v: number) => bottom - (Math.max(min, v) - min) / (max - min) * (bottom - top);
+    const step = max > 24 ? 10 : max > 9 ? 5 : max > 4 ? 2 : 1; for (let v = 0; v < max; v += step) { g.fillStyle = GRID; g.fillRect(left, Y(v), right - left, 1); this.text(`${v} m`, left - 6, Y(v), 12, SOFT, 'right'); }
+    g.fillStyle = 'rgba(120,190,255,.42)'; const jump = Math.max(1, Math.ceil(cloud.length / 260)), r = N > 120 ? 1.2 : 1.8, wide = (right - left) / N;
+    for (let k = 0; k < cloud.length; k += jump) cloud[k]?.forEach((v, i) => { if (v >= min) g.fillRect(X(k) + ((i * 0.618) % 1 - 0.5) * wide * 0.8 * jump - r, Y(v) - r, r * 2, r * 2); });
+    g.strokeStyle = '#ffd45e'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); hist.forEach((v, k) => g.lineTo(X(k), Y(v))); g.stroke();
+    this.text('generación 1', left, bottom + 13, 12); this.text(`${hist.length}`, right, bottom + 13, 12, SOFT, 'right');
+    // ADN: azul frena, amarillo empuja; destella lo que acaba de cambiar
+    if (!genes) return; if (this.genes !== genes) { if (this.genes) for (let k = 0; k < genes.length; k++) if (genes[k] !== this.genes[k]) this.flash[k] = 1; this.genes = genes; }
+    const y0 = h - dna - 2, m = this.mouse; genes.forEach((v, k) => {
+      const c = v > 0 ? POS : NEG, a = Math.min(1, Math.abs(v) / 2.2), f = this.flash[k] = Math.max(0, this.flash[k] - dt * 1.2), mix = MID.map((q, i) => { const z = q * 0.6 + (c[i] - q * 0.6) * a; return z + (255 - z) * f; });
+      g.fillStyle = rgba(mix.map(Math.round), 1); g.fillRect(2 + (k % cols) * cell, y0 + Math.floor(k / cols) * ch, cell - 1.5, ch - 1.5);
+    });
+    if (!m) return;
+    const k = Math.floor((m.y - y0) / ch) * cols + Math.floor((m.x - 2) / cell);
+    if (m.y >= y0 && m.x < 2 + cols * cell && k >= 0 && k < genes.length) { g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(1 + (k % cols) * cell, y0 - 1 + Math.floor(k / cols) * ch, cell + 0.5, ch + 0.5); this.tip([describeGene(k, this.stage!.rig, this.body!, HIDDEN), `Peso: ${signed(genes[k])}`], m.x, m.y, w, h); }
+    else if (m.x > left && m.x < right && m.y > top && m.y < bottom) {
+      const q = Math.min(hist.length - 1, Math.max(0, Math.floor((m.x - left) / (right - left) * N))), all = (cloud[q] ?? []).slice().sort((a, b) => a - b); if (hist.length) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(X(q), top, 1, bottom - top); this.tip([`Generación ${q + 1}`, `Va ganando: ${metres(hist[q])} m`, ...(all.length ? [`Intento típico: ${num(all[all.length >> 1])} m`] : [])], m.x, m.y, w, h); }
+    }
+  }
+  private tip(lines: string[], x: number, y: number, w: number, h: number) {
+    const g = this.g; g.font = `600 13px ${FONT}`; const W = Math.max(...lines.map(l => g.measureText(l).width)) + 22, H = lines.length * 18 + 14, X = x + 14 + W > w ? Math.max(2, x - W - 14) : x + 14, Y = Math.max(2, Math.min(h - H - 2, y - H / 2));
+    g.fillStyle = '#0d3a47'; g.beginPath(); g.roundRect(X, Y, W, H, 10); g.fill(); lines.forEach((l, i) => this.text(l, X + 11, Y + 17 + i * 18, 13, i ? SOFT : INK, 'left', i ? 500 : 600));
+  }
+
+  /** Rayos X sobre el bicho: huesos, músculos, apoyos y centro de masas. */
+  overlay(g: CanvasRenderingContext2D, cam: Camera) {
+    const st = this.stage, s = st?.lead; if (!this.isOpen || !st?.xray || !s) return; const { rig } = s, b = this.body!, X = (x: number) => (x - cam.x) * cam.scale + cam.ax, Y = (y: number) => (y - cam.y) * cam.scale + cam.ay;
+    g.save(); g.beginPath(); g.rect(0, 0, innerWidth - st.inset.right, innerHeight - st.inset.bottom); g.clip(); g.lineCap = g.lineJoin = 'round'; g.setLineDash([]);
+    for (const c of rig.sk.chains) if (c.closed) { g.strokeStyle = 'rgba(242,255,251,.75)'; g.lineWidth = 2; g.beginPath(); c.ids.forEach(i => g.lineTo(X(s.x[i]), Y(s.y[i]))); g.closePath(); g.stroke(); }
+    b.limbs.forEach((l, i) => { g.strokeStyle = this.color(i); g.lineWidth = 4; g.beginPath(); l.ids.forEach(k => g.lineTo(X(s.x[k]), Y(s.y[k]))); g.stroke(); });
+    g.strokeStyle = 'rgba(242,255,251,.55)'; g.lineWidth = 2; g.setLineDash([2, 6]); g.beginPath(); for (const [x, y] of this.trail) g.lineTo(X(x), Y(y)); g.stroke(); g.setLineDash([]);
+    for (let i = 0; i < rig.n; i++) if (this.push[i] > 0.06) { const x = X(s.x[i]), y = Y(s.y[i]) + 3, k = 12 + this.push[i] * 46; g.strokeStyle = g.fillStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - k); g.stroke(); g.beginPath(); g.moveTo(x, y - k - 7); g.lineTo(x - 6, y - k + 2); g.lineTo(x + 6, y - k + 2); g.fill(); }
+    const focus = this.tab === 'cerebro' ? this.focus : -1, u = focus - rig.IN - HIDDEN, sense = focus - 10;
+    for (let j = 0; j < rig.J; j++) {
+      const m = rig.jm[j], x = X(s.x[m]), y = Y(s.y[m]), v = s.output[j], from = Math.atan2(s.y[rig.jb[j]] - s.y[m], s.x[rig.jb[j]] - s.x[m]); g.fillStyle = '#061c26'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
+      g.strokeStyle = rgba(v > 0 ? POS : NEG, 1); g.lineWidth = 4; g.beginPath(); g.arc(x, y, 11, from, from + v * 2.4, v < 0); g.stroke(); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill();
+      if (j === u || (sense >= 0 && sense === j && focus < rig.IN)) { g.strokeStyle = '#ffd45e'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 21, 0, 7); g.stroke(); g.font = `600 15px ${FONT}`; g.textAlign = 'center'; g.fillStyle = INK; g.fillText(b.joints[j].name, x, y - 30); }
+    }
+    const [cx, cy] = s.center(), x = X(cx), y = Y(cy); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.fillStyle = '#061c26'; for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(x, y); g.arc(x, y, 7, a, a + Math.PI / 2); g.fill(); }
+    g.restore();
+  }
+}

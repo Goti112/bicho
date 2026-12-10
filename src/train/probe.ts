@@ -1,0 +1,15 @@
+import { HIDDEN, rig } from '../core/rig';
+import { Sim } from '../core/sim';
+import type { Skeleton } from '../core/skeleton';
+import { WORLDS, type WorldId } from '../core/worlds';
+
+export interface Ask { id: number; skeleton: Skeleton; world: WorldId; genes: Float32Array }
+export interface Answer { id: number; whole: number; without: Float32Array }
+
+/** Corre 10 s con el cerebro entero y otra vez por cada pieza apagada: así se sabe qué hace falta de verdad. */
+export function importance({ skeleton, world, genes }: Omit<Ask, 'id'>): Omit<Answer, 'id'> {
+  const r = rig(skeleton)!, n = r.IN + HIDDEN + r.J;
+  const run = (off: number) => { const s = new Sim(r, genes, WORLDS[world]); if (off >= 0) { s.mute = new Uint8Array(n); s.mute[off] = 1; } for (let i = 0; i < 600; i++) s.step(); return s.center()[0]; };
+  return { whole: run(-1), without: Float32Array.from({ length: n }, (_, i) => run(i)) };
+}
+if (typeof document === 'undefined' && typeof postMessage === 'function') onmessage = (e: MessageEvent<Ask>) => postMessage({ id: e.data.id, ...importance(e.data) } satisfies Answer);

@@ -11,7 +11,9 @@ export class Sim {
   private readonly px: Float64Array; private readonly py: Float64Array;
   readonly touch: Uint8Array; readonly impact: Float32Array;
   readonly input: Float64Array; readonly hidden = new Float64Array(HIDDEN); readonly output: Float64Array;
-  private readonly target: Float64Array; private readonly angle: Float64Array;
+  readonly target: Float64Array; readonly angle: Float64Array;
+  /** Piezas del cerebro apagadas: sentidos, neuronas y músculos, en ese orden. */
+  mute: Uint8Array | null = null;
   frame = 0; phase = 0; tilt = 0; dragging = 0; effort = 0; posture = 0; lean = 0; fallen = false;
   private readonly power: number;
 
@@ -39,9 +41,10 @@ export class Sim {
     input[4] = t; input[5] = wrap(t - this.tilt) * 6; this.tilt = t;
     input[6] = back; input[7] = front; input[8] = world.slope(cx); input[9] = world.slope(cx + 0.8);
     for (let j = 0; j < J; j++) input[SENSES + j] = this.angle[j];
+    const off = this.mute; if (off) for (let i = 0; i < IN; i++) if (off[i]) input[i] = 0;
     let k = 0;
-    for (let h = 0; h < HIDDEN; h++) { let s = 0; for (let i = 0; i < IN; i++) s += input[i] * g[k++]; hidden[h] = tanh(s + g[k++]); }
-    for (let j = 0; j < J; j++) { let s = 0; for (let h = 0; h < HIDDEN; h++) s += hidden[h] * g[k++]; output[j] = tanh(s + g[k++]); }
+    for (let h = 0; h < HIDDEN; h++) { let s = 0; for (let i = 0; i < IN; i++) s += input[i] * g[k++]; hidden[h] = tanh(s + g[k++]); if (off && off[IN + h]) hidden[h] = 0; }
+    for (let j = 0; j < J; j++) { let s = 0; for (let h = 0; h < HIDDEN; h++) s += hidden[h] * g[k++]; output[j] = tanh(s + g[k++]); if (off && off[IN + HIDDEN + j]) output[j] = 0; }
   }
 
   step() {

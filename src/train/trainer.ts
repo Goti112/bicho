@@ -7,6 +7,8 @@ const STUCK = 70, REST = 220; // avisar de que no mejora; dejar de gastar bater�
 /** Varios grupos evolucionan por separado, cada uno en su hilo, y de vez en cuando el mejor visita a los demás. */
 export class Trainer {
   gen = 0; tries = 0; best: Champion | null = null; history: number[] = [];
+  /** Marcas de cada intento, por generación (una muestra, para dibujar la nube). */
+  readonly cloud: number[][] = [];
   asleep = false; private step = -1e9; private lastGain = 0; private wanted = true;
   private workers: Worker[] = []; private last: (Report | undefined)[] = [];
 
@@ -32,6 +34,7 @@ export class Trainer {
     if (this.best.fitness > this.step + 0.1 + 0.04 * Math.abs(this.step)) { this.step = this.best.fitness; this.lastGain = this.gen; }
     if (this.idle >= REST && !this.asleep) { this.asleep = true; this.apply(); }
     if (r.gen % 12 === 0 && this.best.genes !== r.genes) this.send(this.workers[i], { migrant: this.best.genes });
+    if (r.distances) { const g = this.cloud[r.gen - 1] ??= []; for (let k = i % 4; k < r.distances.length && g.length < 60; k += 4) g.push(r.distances[k]); }
     if (this.history.length < this.gen) this.history.push(this.best.distance); else this.history[this.history.length - 1] = this.best.distance;
   }
   sample(n: number): Float32Array[] {

@@ -34,7 +34,7 @@
 
 <section id="train" class="screen">
   <div id="stats"><p id="who"></p><p id="meters"></p><p id="gen"></p><canvas id="graph" aria-hidden="true"></canvas></div>
-  <figure id="brain"><canvas aria-hidden="true"></canvas><figcaption>Su cerebro, en directo</figcaption></figure>
+  <button id="brain" aria-label="Abrir el laboratorio"><canvas aria-hidden="true"></canvas><span>Ver por dentro</span></button>
   <p id="shout" role="status"></p>
   <div class="dock">
     <div id="card" role="status" hidden><p></p><div class="row"></div></div>
@@ -44,6 +44,14 @@
     </div>
   </div>
 </section>
+<aside id="lab" data-tab="cerebro" aria-label="Laboratorio" hidden>
+  <header>
+    <div role="tablist"><button role="tab" data-tab="cerebro" aria-selected="true">Cerebro</button><button role="tab" data-tab="pasos" aria-selected="false" tabindex="-1">Músculos</button><button role="tab" data-tab="evolucion" aria-selected="false" tabindex="-1">Evolución</button></div>
+    <button id="xray" aria-pressed="true">Rayos X</button><button class="close">Cerrar</button>
+  </header>
+  <canvas tabindex="0" role="img" aria-label="Gráfico en directo. La explicación está debajo."></canvas>
+  <div class="info"><p></p><div class="row"></div></div>
+</aside>
 <div id="options" popover>
   <button id="clones" aria-pressed="true">Clones</button><button id="first" aria-pressed="true">Fantasma</button>
   <button id="slow" aria-pressed="false">Cámara lenta</button><button id="sound" aria-pressed="true">Sonido</button>
