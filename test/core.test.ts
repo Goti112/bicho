@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import * as M from '../src/core/mathx';
+import { EXAMPLES } from '../src/core/examples';
+import { rig } from '../src/core/rig';
+import { sketch, type Pt } from '../src/core/skeleton';
+import { WORLDS } from '../src/core/worlds';
+import { fingerprint, rand, randomGenes } from './util';
+import { Sim } from '../src/core/sim';
+
+const make = (s: Pt[][]) => rig(sketch(s)!.skeleton)!;
+const line = (x0: number, y0: number, x1: number, y1: number): Pt[] => Array.from({ length: 10 }, (_, i) => [x0 + (x1 - x0) * i / 9, y0 + (y1 - y0) * i / 9]);
+const ring = (cx: number, cy: number, r: number): Pt[] => Array.from({ length: 30 }, (_, i) => [cx + r * Math.cos(i / 29 * 6.2), cy + r * Math.sin(i / 29 * 6.2)]);
+
+describe('mathx', () => {
+  it('se parece a Math', () => {
+    for (let a = -20; a < 20; a += 0.037) {
+      expect(Math.abs(M.sin(a) - Math.sin(a))).toBeLessThan(1e-4);
+      expect(Math.abs(M.cos(a) - Math.cos(a))).toBeLessThan(1e-4);
+      expect(Math.abs(M.wrap(M.atan2(Math.sin(a), Math.cos(a)) - a))).toBeLessThan(1e-4);
+      expect(Math.abs(M.tanh(a) - Math.tanh(a))).toBeLessThan(0.03);
+    }
+  });
+});
+
+describe('esqueleto', () => {
+  it.each(Object.keys(EXAMPLES))('%s sale entero y con músculos', name => {
+    const r = make(EXAMPLES[name]);
+    expect(r.J).toBeGreaterThan(2);
+    expect(Math.max(...r.y)).toBeCloseTo(0, 2);
+  });
+  it('un punto o nada no es un bicho', () => { expect(sketch([[[5, 5], [6, 6]]])).toBeNull(); expect(sketch([])).toBeNull(); });
+  it('un cuerpo sin patas no tiene músculos', () => expect(rig(sketch([ring(100, 100, 50)])!.skeleton)).toBeNull());
+  it('aguanta 14 patas', () => {
+    const r = sketch([ring(200, 100, 80), ...Array.from({ length: 14 }, (_, i) => line(140 + i * 9, 150, 60 + i * 21, 280))]);
+    expect(r).not.toBeNull(); expect(rig(r!.skeleton)!.J).toBeLessThanOrEqual(16);
+  });
+  it('une las piezas sueltas', () => {
+    const { chains, nodes } = sketch([ring(100, 100, 40), line(300, 100, 300, 250), line(400, 90, 460, 240)])!.skeleton;
+    const reach = new Set([0]);
+    for (let k = 0; k < nodes.length; k++) for (const c of chains) if (c.ids.some(i => reach.has(i))) c.ids.forEach(i => reach.add(i));
+    expect(reach.size).toBe(nodes.length);
+  });
+  it('un ojo dibujado dentro no cuenta', () => {
+    const body = [ring(100, 100, 50), line(80, 140, 70, 230), line(120, 140, 130, 230)];
+    expect(sketch([...body, ring(110, 90, 10)])!.skeleton).toEqual(sketch(body)!.skeleton);
+  });
+  it('retocar mueve solo ese nodo', () => {
+    const a = sketch(EXAMPLES.Pollo)!, k = a.view.raw.length - 1, p = a.view.raw[k];
+    const b = sketch(EXAMPLES.Pollo, [{ from: p, to: [p[0] - 12, p[1] + 4] }])!;
+    const back = (s: typeof a, i: number) => [s.skeleton.nodes[i][0] * s.view.scale + s.view.ox, s.skeleton.nodes[i][1] * s.view.scale + s.view.oy];
+    expect(back(b, k)[0]).toBeCloseTo(p[0] - 12, 0);
+    expect(Math.abs(back(b, 0)[0] - back(a, 0)[0])).toBeLessThan(0.6);
+  });
+});
+
+describe('física', () => {
+  const worlds = Object.values(WORLDS);
+  it.each(worlds.map(w => [w.id, w] as const))('%s: ningún cerebro la rompe', (_, world) => {
+    const rng = rand(7);
+    for (const name in EXAMPLES) {
+      const r = make(EXAMPLES[name]);
+      for (let k = 0; k < 10; k++) {
+        const s = new Sim(r, randomGenes(r, rng, k > 6 ? 4 : 1), world);
+        for (let i = 0; i < 480; i++) {
+          s.step();
+          if (i % 20) continue;
+          for (let c = 0; c < r.ca.length; c++) {
+            const d = Math.hypot(s.x[r.ca[c]] - s.x[r.cb[c]], s.y[r.ca[c]] - s.y[r.cb[c]]);
+            if (!(Math.abs(d - r.cl[c]) < 0.25 * r.cl[c] + 0.03)) throw new Error(`${name} barra ${c}: ${r.cl[c].toFixed(2)} → ${d.toFixed(2)}`);
+          }
+        }
+      }
+    }
+  });
+  it('la carrera es idéntica siempre', () => { expect(fingerprint()).toBe(fingerprint()); expect(fingerprint()).toMatchInlineSnapshot(`"72e11639-59f26db0-d8c8008d-9d10d05e"`); });
+});

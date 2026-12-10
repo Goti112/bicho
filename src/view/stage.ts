@@ -1,0 +1,96 @@
+import type { Rig } from '../core/rig';
+import { DT, Sim } from '../core/sim';
+import { WORLDS, type WorldId } from '../core/worlds';
+import type { Trainer } from '../train/trainer';
+import type { Sound } from '../ui/sound';
+import { PAST, type Skin } from './palettes';
+import type { Camera, Renderer } from './renderer';
+
+const ROUND = 10, FADE = 0.4, FINISH = 1.5;
+interface Bubble { x: number; y: number; vx: number; vy: number; life: number; r: number }
+export interface Label { x: number; y: number; text: string; color: string; size: number; tick?: number; pole?: number }
+export const metres = (v: number) => Math.max(0, v).toFixed(1).replace('.', ',');
+
+/** Lo que se ve correr: rondas de 10 s con lo mejor aprendido hasta ese momento. */
+export class Stage {
+  lead: Sim | null = null; gen = 1; record = 0; x = 0; private where = 0;
+  options = { clones: true, first: true, slow: false }; first: Float32Array | null;
+  private clones: Sim[] = []; private ghost: Sim | null = null; private debut = true; private zoom = 1;
+  private t = 0; private length = ROUND; private owed = 0; private top = 0; private told = false; private finish = 0; private clock = 0;
+  private speed = 0; private sad = 0; private bubbles: Bubble[] = []; private cam = { x: 0, y: 0 };
+
+  constructor(readonly rig: Rig, readonly world: WorldId, private trainer: Trainer, private skin: Skin, private past: { mind?: Float32Array; first?: Float32Array; gens: number; record: number },
+    private sound: Sound, private say: (text: string, ms: number) => void) { this.first = past.first ?? null; this.record = past.record; }
+
+  next() {
+    const { trainer, rig } = this, world = WORLDS[this.world];
+    if (!trainer.best) return;
+    this.record = Math.max(this.record, this.top);
+    const debut = this.debut, seed = this.past.mind, sample = trainer.sample(18);
+    // el estreno es un cerebro cualquiera, no el mejor de la tanda: así se ve de dónde sale
+    const genes = debut ? seed ?? sample[0] : trainer.best.genes; this.debut = false; this.first ??= genes;
+    this.gen = this.past.gens + (debut ? (this.past.gens ? 0 : 1) : trainer.gen);
+    this.lead = new Sim(rig, genes, world); this.ghost = genes === this.first ? null : new Sim(rig, this.first, world);
+    this.clones = sample.filter(g => g !== genes).map(g => new Sim(rig, g, world));
+    this.t = this.owed = this.top = this.speed = this.sad = 0; this.told = false; this.finish = this.clock = 0; this.length = debut && !this.past.gens ? 6 : ROUND;
+    this.x = this.where = this.lead.center()[0]; this.cam.x = this.x; this.cam.y = world.ground(this.x);
+    this.say(!debut ? `Generación ${this.gen}` : this.past.gens ? '¿Por dónde íbamos?' : seed ? 'Prueba con lo que ya sabía' : 'Acaba de nacer. No sabe ni que tiene patas.', debut ? 2600 : 1300);
+    if (debut) this.sound.born();
+  }
+
+  update(dt: number) {
+    if (!this.lead) { if (this.trainer.ready) this.next(); return; }
+    this.clock += dt;
+    // al acabar, la marca se queda clavada y el bicho sigue a cámara lenta
+    if (this.t >= this.length) { if (!this.finish) this.say(`${metres(this.x)} m`, 1200); this.finish += dt; }
+    this.owed += dt * (this.finish ? 0.12 : this.options.slow ? 0.25 : 1);
+    for (let n = 0; this.owed >= DT; n++) {
+      if (n === 4) { this.owed = 0; break; } // si el equipo no llega, va más lento en vez de atragantarse
+      this.owed -= DT; this.tick();
+    }
+    for (const b of this.bubbles) { b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= 1 - 1.8 * dt; b.vy += (this.world === 'luna' ? 0.9 : b.vy > -0.35 ? -0.8 : 1.2) * dt; b.life -= dt * 0.8; }
+    this.bubbles = this.bubbles.filter(b => b.life > 0);
+    const k = 1 - Math.exp(-dt * 5), world = WORLDS[this.world], y = this.lead.center()[1], g = world.ground(this.where);
+    this.cam.x += (this.where + 0.5 - this.cam.x) * k; this.cam.y += (Math.min(g, y + this.rig.height * 1.3) - this.cam.y) * k * 0.7;
+    const air = Math.max(0, g - y - this.rig.height), wide = Math.max(0.72, 1 - 0.09 * air - 0.02 * Math.min(4, Math.max(0, this.speed)));
+    this.zoom += (wide - this.zoom) * k * 0.5;
+    if (this.finish > FINISH) this.next();
+  }
+  private tick() {
+    const s = this.lead!;
+    s.step(); this.ghost?.step(); if (this.options.clones) for (const c of this.clones) c.step();
+    const [x] = s.center(); this.speed += ((x - this.where) / DT - this.speed) * 0.1; this.where = x;
+    if (this.t < this.length) { this.x = x; this.t += DT; this.top = Math.max(this.top, x); }
+    this.sad += ((s.dragging > 25 && this.speed < 0.6 ? 1 : 0) - this.sad) * 0.06;
+    for (let i = 0; i < this.rig.n; i++) if (s.impact[i] > 0.004 && this.noisy(s.impact[i]) && Math.random() < s.impact[i] * 40 && this.bubbles.length < 260)
+      for (let k = 0; k < 3; k++) this.bubbles.push({ x: s.x[i], y: s.y[i] - 0.02, vx: (Math.random() - 0.65) * 1.6, vy: -Math.random() * 1.3, life: 0.6 + Math.random() * 0.6, r: 0.01 + Math.random() * 0.026 });
+    if (!this.told && !this.finish && this.record > 2 && x > this.record + 0.1) { this.told = true; this.say('¡Nuevo récord!', 1500); this.sound.record(); }
+  }
+  private noisy(force: number) { if (force > 0.008 && !this.options.slow) this.sound.step(force, this.world); return true; }
+  /** 1 = tapado del todo: las rondas se funden en vez de cortar. */
+  get fade() { return this.lead ? Math.max(0, 1 - this.clock / FADE, 1 - (FINISH - this.finish) / FADE) : 0; }
+
+  camera(w: number, h: number): Camera {
+    return { x: this.cam.x, y: this.cam.y, scale: Math.min(w / 5.2, h / 3.9) * this.zoom, ax: w * (w < 640 ? 0.42 : 0.4), ay: h * (h < 520 ? 0.72 : w < 640 ? 0.64 : 0.71) };
+  }
+  draw(r: Renderer, time: number): Label[] {
+    const cam = this.camera(r.width, r.height), labels: Label[] = [], s = this.lead, floor = WORLDS[this.world];
+    const [lx, ly] = s?.center() ?? [0, 0]; r.fade = this.fade;
+    r.begin(cam, time, true, s ? { x: lx, height: Math.max(0, floor.ground(lx) - ly - this.rig.restCom * 0.9), color: this.skin.flesh } : undefined);
+    if (!s) { r.end(); return labels; }
+    const seen = (x: number) => Math.abs(x - this.cam.x) < r.width / cam.scale;
+    if (this.options.clones) r.herdOf(this.rig, this.clones.filter(c => seen(c.center()[0])).map((c, i) => ({ x: c.x, y: c.y, alpha: (c.fallen ? 0.045 : 0.1) + 0.05 * (i % 4) / 3 })), cam, r.palette.clone);
+    const blink = time % 3.4 < 0.12 ? 0.05 : 1;
+    if (this.options.first && this.ghost) {
+      const g = this.ghost, [gx, gy] = g.center();
+      if (seen(gx)) { r.creature(this.rig, g.x, g.y, cam, { blink, sad: 0.9, mouth: 0.1, lookX: 1, lookY: 0, skin: PAST, alpha: 0.5 }); labels.push({ x: gx, y: gy - this.rig.height * 0.6 - 0.12, text: 'primer intento', color: '#ffb3c2', size: 15 }); }
+    }
+    r.creature(this.rig, s.x, s.y, cam, { blink, sad: this.sad, mouth: Math.max(0, Math.min(1, this.speed / 3 - 0.15)), lookX: Math.max(-1, Math.min(1, this.speed / 1.5)), lookY: this.sad * 0.8 - 0.1, activity: s.output, skin: this.skin });
+    for (const b of this.bubbles) r.cap(b.x, b.y, b.x, b.y, b.r, r.palette.rim, Math.min(1, b.life) * 0.55, this.world === 'luna' ? 1 : 0.5);
+    r.flush(cam); r.end();
+    const world = floor, half = r.width / cam.scale;
+    for (let m = Math.ceil(this.cam.x - half); m < this.cam.x + half; m++) labels.push({ x: m, y: world.ground(m), text: m % 5 ? '' : `${m} m`, color: '#ffffffb0', size: 16, tick: m % 5 ? 6 : 12 });
+    if (this.record > 1) labels.push({ x: this.record, y: world.ground(this.record), text: 'récord', color: '#ffd45e', size: 16, pole: 1.7 });
+    return labels;
+  }
+}
