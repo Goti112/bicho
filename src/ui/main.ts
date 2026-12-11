@@ -1,13 +1,14 @@
 import '@fontsource-variable/fredoka';
 import './style.css';
 import { EXAMPLES } from '../core/examples';
+import { decode, encode, race } from '../core/link';
 import { rig, type Rig } from '../core/rig';
 import { sketch, type Edit, type Pt, type Skeleton, type SketchView } from '../core/skeleton';
 import { WORLDS, type WorldId } from '../core/worlds';
 import { Trainer } from '../train/trainer';
 import { SKINS, type SkinId } from '../view/palettes';
 import { Renderer } from '../view/renderer';
-import { metres, versus, Stage, type Label } from '../view/stage';
+import { metres, versus, Stage, type Foe, type Label } from '../view/stage';
 import { kinship, restore, revert, store, tweak, type Creature, type Kinship } from './creatures';
 import { Lab } from './lab';
 import { fillList } from './list';
@@ -23,9 +24,11 @@ try { renderer = new Renderer(canvas); } catch (e) { $('broken').hidden = false;
 // ───────── dibujo ─────────
 let strokes: Pt[][] = [], edits: Edit[] = [], current: Pt[] | null = null, grabbed = -1, tweaking = false;
 let made: { skeleton: Skeleton; view: SketchView } | null = null, body: Rig | null = null;
+type Duel = NonNullable<ReturnType<typeof decode>>;
+let duel: Duel | null = null; // el reto que se está jugando
 let open: Creature | null = null, all: Creature[] = [], touched = false; // el bicho abierto, todos los guardados y si se ha tocado el dibujo desde que se abrió
 const relation = (): Kinship => !open || !made ? 'new' : touched ? kinship(open.skeleton, made.skeleton) : 'same';
-const training = () => document.body.dataset.screen === 'train';
+const training = () => document.body.dataset.screen !== 'draw';
 
 function rebuild() {
   made = sketch(strokes, edits); body = made && rig(made.skeleton);
@@ -34,7 +37,7 @@ function rebuild() {
   button('undo').disabled = button('clear').disabled = !any; button('tweak').disabled = button('alive').disabled = !body;
   $('examples').hidden = any; $('tools').hidden = $('skins').hidden = !any;
   const kin = relation(), known = !!open && !!body && kin !== 'new';
-  $('title').textContent = known ? open!.name : 'Dibuja un bicho';
+  $('title').textContent = known ? open!.name : duel ? `Dibuja un rival para ${duel.name}` : 'Dibuja un bicho';
   button('clear').textContent = open ? 'Dibujar otro' : 'Borrar'; button('alive').textContent = known ? '¡A correr!' : '¡Que viva!';
   document.querySelector<HTMLElement>('#examples .mine')!.hidden = !all.length;
   $('hint').textContent = !any ? 'Un círculo es un cuerpo. Las líneas son patas.'
@@ -118,6 +121,7 @@ button('alive').onclick = () => {
     made.skeleton = open.skeleton; body = rig(open.skeleton); enter(open.world); return;
   }
   if (open || !nameBox.value) suggest();
+  if (duel) document.querySelector<HTMLInputElement>(`input[name=world][value=${duel.world}]`)!.checked = true;
   dialog.returnValue = ''; dialog.showModal(); button('start').focus();
 };
 const drawing = () => ({ size: [innerWidth, innerHeight] as [number, number], strokes, edits, skeleton: made!.skeleton });
@@ -135,11 +139,11 @@ function toDraw() { lab.close(); leave(); renderer.fade = 0; renderer.setWorld('
 function blank() { toDraw(); open = null; strokes = []; edits = []; nameBox.value = ''; touched = false; setTweak(false); rebuild(); save(); }
 /** Pone un bicho guardado en el lienzo tal como se dibujó. */
 function load(c: Creature) { open = c; strokes = structuredClone(c.strokes); edits = structuredClone(c.edits); [lastW, lastH] = c.size; nameBox.value = c.name; touched = false; setSkin(c.skin); setTweak(false); fit(); rebuild(); }
-function play(c: Creature) { leave(); load(c); if (!made) return; made.skeleton = c.skeleton; body = rig(c.skeleton); enter(c.world); }
+function play(c: Creature) { leave(); load(c); if (!made) return; made.skeleton = c.skeleton; body = rig(c.skeleton); enter(duel ? duel.world : c.world); }
 const mine = $<HTMLDialogElement>('mine');
 function showMine() {
   remember();
-  fillList(mine.querySelector('ul')!, all, open, c => { sound.wake(); mine.close(); if (c !== open || !training()) play(c); }, c => {
+  fillList(mine.querySelector('ul')!, all, open, c => { sound.wake(); mine.close(); if (c !== open || !trainer) play(c); }, c => {
     all = all.filter(o => o !== c); if (c === open) blank(); save(); rebuild(); if (all.length) showMine(); else mine.close();
   });
   if (!mine.open) mine.showModal();
@@ -165,12 +169,13 @@ function leave() {
 }
 function enter(world: WorldId) {
   if (!body || !made || !open) return;
-  const options = stage?.options ?? kept, previous = stage?.world; leave(); open.world = world;
-  const known = open.memories[world], seed = known?.mind ?? (previous && open.memories[previous]?.mind); base = known?.gens ?? 0;
+  const options = stage?.options ?? kept, previous = open.world; leave(); open.world = world;
+  const known = open.memories[world], seed = known?.mind ?? open.memories[previous]?.mind; base = known?.gens ?? 0;
   const old = open.before, oldMind = old?.memories[world]?.mind, oldRig = old && rig(old.skeleton);
   trainer = new Trainer({ skeleton: made.skeleton, world, seed }, known?.tries);
   stage = new Stage(body, world, trainer, SKINS[skin], { mind: seed, first: known?.first, gens: base, record: known?.record ?? 0, rival: oldMind && oldRig ? { rig: oldRig, genes: oldMind } : undefined }, sound, say);
   if (options) stage.options = options;
+  if (duel?.world === world) stage.foe = foeOf(duel, skin);
   lab.attach(stage, trainer, made.skeleton);
   renderer.setWorld(world); document.body.dataset.screen = 'train';
   $('who').textContent = open.name;
@@ -188,18 +193,64 @@ button('retouch').onclick = retouch;
 /** Aviso sobre los botones: qué tal el retoque, o que ya no mejora. */
 let shown = '';
 function card() {
-  if (!open || !stage || !trainer) return;
+  if (!stage) return;
   let text = '', up = false; const actions: [string, () => void][] = [];
-  if (open.before && stage.rival) {
+  if (!trainer) {
+    if (!duel) return; const d = duel;
+    text = `${d.name} te reta en ${WORLDS[d.world].name}: ${metres(d.mark)} m en 10 segundos.`;
+    actions.push(['Ahora no', () => { endDuel(); if (open) { toDraw(); load(open); } else blank(); }]); if (all.length) actions.push(['Elegir uno mío', showMine]); actions.push(['Dibujar un rival', () => { sound.wake(); keepDuel(); blank(); if (skin === skinOf(d)) setSkin(other(skin)); }]);
+  } else if (!open) return;
+  else if (stage.foe && duel) {
+    const n = duel.name, d = stage.foeDelta, best = stage.foeBest; up = best > 0;
+    text = up ? `¡Has ganado a ${n} por ${metres(best)} m!` : d === null ? `Contra ${n}: ${metres(duel.mark)} m.` : `Te faltan ${metres(-best)} m para ganar a ${n}.${trainer.stuck ? ' Ya casi no mejora: prueba a retocarle las patas.' : ''}`;
+    if (trainer.asleep && !up) actions.push(['Seguir entrenando', () => trainer!.wake()]);
+    actions.push([up ? 'Terminar' : 'Dejar el reto', () => { endDuel(); stage!.foe = null; }]); if (up) actions.push(['Devolver el reto', dare]);
+  } else if (open.before && stage.rival) {
     const d = stage.delta; up = (d ?? 0) > 0.05;
     text = d === null ? 'Se está adaptando al retoque.' : `${versus(d)}${trainer.stuck ? ' Ya casi no mejora.' : d < 0 ? ' Dale unas rondas más.' : ''}`;
     actions.push(['Volver al de antes', () => { const c = open!; leave(); revert(c); play(c); }], ['Me lo quedo', () => { open!.before = null; stage!.rival = null; stage!.delta = null; save(); }]);
   } else if (trainer.asleep) { text = 'Ya no mejora, así que está descansando. ¿Y si le cambias las patas?'; actions.push(['Seguir entrenando', () => trainer!.wake()]); }
   else if (trainer.stuck) text = 'Ya casi no mejora. Prueba a retocarle las patas.';
-  if (text + actions.length === shown) return; shown = text + actions.length;
+  const key = text + actions.map(a => a[0]); if (key === shown) return; shown = key;
   const el = $('card'), p = el.querySelector('p')!; el.hidden = !text; p.textContent = text; p.className = up ? 'up' : '';
-  el.querySelector('div')!.replaceChildren(...actions.map(([label, run]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; return b; }));
+  el.querySelector('div')!.replaceChildren(...actions.map(([label, run]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; b.className = label === 'Dibujar un rival' || label === 'Devolver el reto' ? 'main' : ''; return b; }));
 }
+
+// ───────── retos ─────────
+const skinOf = (d: Duel): SkinId => (Object.keys(SKINS) as SkinId[])[d.skin] ?? 'menta';
+const other = (id: SkinId): SkinId => id === 'mandarina' ? 'cielo' : 'mandarina'; // para que en un duelo nunca vayan del mismo color
+function foeOf(d: Duel, mine?: SkinId): Foe { const id = skinOf(d); return { rig: rig(d.skeleton)!, genes: d.genes, name: d.name, skin: SKINS[id === mine ? other(id) : id] }; }
+/** El reto aceptado sobrevive a cerrar la pestaña. */
+function keepDuel() { try { localStorage.setItem('bicho:duel', encode(duel!)); } catch { /* sin almacenamiento */ } }
+function endDuel() { duel = null; try { localStorage.removeItem('bicho:duel'); } catch { /* sin almacenamiento */ } }
+/** Manda al que llega más lejos de todos los que han ido en cabeza. */
+function dare() {
+  if (!open || !stage || !trainer) return;
+  const known = open.memories[stage.world]?.mind, all = [...trainer.champions.map(c => c.genes), ...(known ? [known] : [])]; if (!all.length) return;
+  const world = stage.world, skeleton = open.skeleton, best = all.map(genes => ({ genes, d: race({ skeleton, genes, world }) })).reduce((a, b) => b.d > a.d ? b : a);
+  const link = `${location.origin}${location.pathname}#r=${encode({ skeleton, genes: best.genes, world, name: open.name, skin: Object.keys(SKINS).indexOf(open.skin), gens: base + trainer.gen })}`;
+  const title = `${open.name} hace ${metres(best.d)} m en ${WORLDS[world].name}`; $('share-title').textContent = title; $<HTMLInputElement>('share-link').value = link; $('share-note').hidden = !['localhost', '127.0.0.1'].includes(location.hostname);
+  button('share-copy').textContent = 'Copiar enlace'; button('share-send').hidden = !navigator.share;
+  button('share-send').onclick = () => { navigator.share({ title: 'Bicho', text: `${title}. ¿Le ganas?`, url: link }).catch(() => { /* ha cerrado el menú */ }); };
+  shareBox.showModal(); button('share-copy').focus();
+}
+const shareBox = $<HTMLDialogElement>('share'); button('dare').onclick = dare; button('share-close').onclick = () => shareBox.close();
+button('share-copy').onclick = async () => {
+  const box = $<HTMLInputElement>('share-link'); let ok = true;
+  try { await navigator.clipboard.writeText(box.value); } catch { box.focus(); box.select(); ok = document.execCommand('copy'); }
+  button('share-copy').textContent = ok ? '¡Copiado!' : 'Cópialo a mano';
+};
+/** Al abrir un enlace, primero se ve correr al rival. */
+function challenged(): boolean {
+  const code = /^#r=([\w-]+)/.exec(location.hash)?.[1]; if (!location.hash.startsWith('#r')) return false;
+  history.replaceState(null, '', location.pathname + location.search); const d = code ? decode(code) : null;
+  if (!d) { say('Ese enlace llega roto. Pide que te lo manden otra vez.', 5000); return false; }
+  lab.close(); leave(); for (const el of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) el.close();
+  duel = d; keepDuel(); const foe = foeOf(d), mind = { genes: d.genes };
+  stage = new Stage(foe.rig, d.world, { best: mind, ready: true, gen: 0, sample: () => [] }, foe.skin, { mind: d.genes, first: d.genes, gens: Math.max(1, d.gens), record: 0 }, sound, () => {});
+  renderer.setWorld(d.world); document.body.dataset.screen = 'watch'; $('who').textContent = d.name; $('shout').classList.remove('on'); return true;
+}
+addEventListener('hashchange', challenged);
 document.addEventListener('visibilitychange', () => { trainer?.run(!document.hidden); sound.rest(document.hidden); if (document.hidden) remember(); });
 addEventListener('pagehide', remember); setInterval(() => { if (trainer) remember(); }, 5000);
 
@@ -248,7 +299,12 @@ function drawSketch(time: number) {
 function drawLabels(labels: Label[]) {
   const cam = stage!.camera(renderer.width, renderer.height); pen.textAlign = 'center';
   for (const l of labels) {
-    const x = (l.x - cam.x) * cam.scale + cam.ax, y = (l.y - cam.y) * cam.scale + cam.ay; if (x < -80 || x > renderer.width + 80) continue;
+    let x = (l.x - cam.x) * cam.scale + cam.ax; const y = (l.y - cam.y) * cam.scale + cam.ay;
+    if (l.pin) { // el rival no se pierde de vista: si se sale, su nombre se queda en el borde
+      const edge = renderer.width - stage!.inset.right, away = metres(Math.abs(l.x - stage!.lead!.center()[0]));
+      if (x > edge - 20) { pen.textAlign = 'right'; x = edge - 16; l.text += ` a ${away} m →`; } else if (x < 20) { pen.textAlign = 'left'; x = 16; l.text = `← ${l.text} a ${away} m`; } else pen.textAlign = 'center';
+    } else pen.textAlign = 'center';
+    if (x < -80 || x > renderer.width + 80) continue;
     pen.fillStyle = pen.strokeStyle = l.color; pen.font = `600 ${l.size}px "Fredoka Variable", sans-serif`;
     if (l.tick) { pen.fillRect(x - 1, y + 6, 2, l.tick); if (l.text) pen.fillText(l.text, x, y + 36); }
     else if (l.pole) { const top = y - l.pole * cam.scale; pen.setLineDash([3, 8]); pen.lineWidth = 3; pen.lineCap = 'round'; pen.beginPath(); pen.moveTo(x, y); pen.lineTo(x, top); pen.stroke(); pen.setLineDash([]); pen.fillText(l.text, x, top - 10); }
@@ -264,11 +320,11 @@ function adapt(dt: number) { // si no llega a ~45 fps de forma sostenida, baja l
 }
 function frame(ms: number) {
   const time = ms / 1000, gap = time - last, dt = Math.min(0.05, gap); last = time; adapt(gap); pen.clearRect(0, 0, renderer.width, renderer.height);
-  if (stage && trainer) {
+  if (stage) {
     stage.update(dt); drawLabels(stage.draw(renderer, time)); lab.overlay(pen, stage.camera(renderer.width, renderer.height)); lab.draw(time, dt);
     if (++frames % 3 === 0) {
-      $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = stage.lead ? `Generación ${stage.gen} · ${trainer.tries.toLocaleString('es-ES')} intentos` : 'Naciendo…';
-      drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (stage.lead && !lab.isOpen) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card();
+      $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = !trainer ? `${stage.gen.toLocaleString('es-ES')} generaciones entrenando` : stage.lead ? `Generación ${stage.gen} · ${trainer.tries.toLocaleString('es-ES')} intentos` : 'Naciendo…';
+      button('dare').disabled = !stage.lead; if (trainer) drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (trainer && stage.lead && !lab.isOpen) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card();
     }
   } else drawSketch(time);
   requestAnimationFrame(frame);
@@ -280,5 +336,6 @@ if (saved.draft) { // puede haber cambios a medias sobre el bicho abierto
   touched = !!last0 && JSON.stringify([saved.draft.strokes, saved.draft.edits]) !== JSON.stringify([last0.strokes, last0.edits]);
   if (!last0 || touched) { strokes = saved.draft.strokes; edits = saved.draft.edits; [lastW, lastH] = saved.draft.size; setSkin(saved.draft.skin in SKINS ? saved.draft.skin : skin); }
 }
-fit(); rebuild(); requestAnimationFrame(frame);
+try { const code = localStorage.getItem('bicho:duel'); if (code) duel = decode(code); } catch { /* sin almacenamiento */ }
+fit(); rebuild(); challenged(); requestAnimationFrame(frame);
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); location.reload(); });

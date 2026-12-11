@@ -148,7 +148,7 @@ export function sketch(input: Pt[][], edits: Edit[] = []): { skeleton: Skeleton;
   const X = px.map(p => p[0]), Y = px.map(p => p[1]);
   const x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y);
   const scale = Math.max(x1 - x0, y1 - y0) / SIZE, ox = (x0 + x1) / 2, oy = y1;
-  const mm = (v: number) => Math.round(v * 500) / 500;
+  const mm = (v: number) => Math.round(v * 500) / 500 + 0;
   const skeleton: Skeleton = {
     nodes: px.map(p => [mm((p[0] - ox) / scale), mm((p[1] - oy) / scale)]),
     chains: chains.map(c => ({ closed: c.closed, ids: c.ids.map(i => at.get(i)!).filter((v, i, a) => i === 0 || v !== a[i - 1]) })).filter(c => c.ids.length > 1),
