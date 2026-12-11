@@ -8,8 +8,10 @@ import { WORLDS, type WorldId } from '../core/worlds';
 import { Trainer } from '../train/trainer';
 import { SKINS, type SkinId } from '../view/palettes';
 import { Renderer } from '../view/renderer';
-import { metres, versus, Stage, type Foe, type Label } from '../view/stage';
+import { metres, versus, Stage, type Foe } from '../view/stage';
 import { kinship, restore, revert, store, tweak, type Creature, type Kinship } from './creatures';
+import { drawLabels } from '../view/labels';
+import { Clip, support } from './clip';
 import { Lab } from './lab';
 import { fillList } from './list';
 import { drawBrain, drawGraph } from './panels';
@@ -104,6 +106,7 @@ setSkin(skin);
 // ───────── nacer ─────────
 const NAMES = ['Trueno', 'Paco', 'Señor Patas', 'Croqueta', 'Turbo', 'Manolo', 'Bestia', 'Churro', 'Lentejo', 'Pantuflo', 'Rayo', 'Gominola', 'Don Pepe', 'Chispas', 'Albóndiga', 'Tornado', 'Calcetín', 'Mofli', 'Zancudo', 'Berberecho'];
 const ABOUT: Record<WorldId, string> = { llano: 'Para empezar', montana: 'Cuestas serias', hielo: 'Resbala muchísimo', luna: 'Saltos enormes' };
+const PLACE: Record<WorldId, string> = { llano: 'el Llano', montana: 'la Montaña', hielo: 'el Hielo', luna: 'la Luna' };
 const dialog = $<HTMLDialogElement>('birth'), nameBox = $<HTMLInputElement>('name');
 const suggest = () => { let n = nameBox.value; while (n === nameBox.value) n = NAMES[Math.floor(Math.random() * NAMES.length)]; nameBox.value = n; };
 for (const w of Object.values(WORLDS)) {
@@ -197,7 +200,7 @@ function card() {
   let text = '', up = false; const actions: [string, () => void][] = [];
   if (!trainer) {
     if (!duel) return; const d = duel;
-    text = `${d.name} te reta en ${WORLDS[d.world].name}: ${metres(d.mark)} m en 10 segundos.`;
+    text = `${d.name} te reta en ${PLACE[d.world]}: ${metres(d.mark)} m en 10 segundos.`;
     actions.push(['Ahora no', () => { endDuel(); if (open) { toDraw(); load(open); } else blank(); }]); if (all.length) actions.push(['Elegir uno mío', showMine]); actions.push(['Dibujar un rival', () => { sound.wake(); keepDuel(); blank(); if (skin === skinOf(d)) setSkin(other(skin)); }]);
   } else if (!open) return;
   else if (stage.foe && duel) {
@@ -229,7 +232,7 @@ function dare() {
   const known = open.memories[stage.world]?.mind, all = [...trainer.champions.map(c => c.genes), ...(known ? [known] : [])]; if (!all.length) return;
   const world = stage.world, skeleton = open.skeleton, best = all.map(genes => ({ genes, d: race({ skeleton, genes, world }) })).reduce((a, b) => b.d > a.d ? b : a);
   const link = `${location.origin}${location.pathname}#r=${encode({ skeleton, genes: best.genes, world, name: open.name, skin: Object.keys(SKINS).indexOf(open.skin), gens: base + trainer.gen })}`;
-  const title = `${open.name} hace ${metres(best.d)} m en ${WORLDS[world].name}`; $('share-title').textContent = title; $<HTMLInputElement>('share-link').value = link; $('share-note').hidden = !['localhost', '127.0.0.1'].includes(location.hostname);
+  const title = `${open.name} hace ${metres(best.d)} m en ${PLACE[world]}`; $('share-title').textContent = title; $<HTMLInputElement>('share-link').value = link; $('share-note').hidden = !['localhost', '127.0.0.1'].includes(location.hostname);
   button('share-copy').textContent = 'Copiar enlace'; button('share-send').hidden = !navigator.share;
   button('share-send').onclick = () => { navigator.share({ title: 'Bicho', text: `${title}. ¿Le ganas?`, url: link }).catch(() => { /* ha cerrado el menú */ }); };
   shareBox.showModal(); button('share-copy').focus();
@@ -240,6 +243,25 @@ button('share-copy').onclick = async () => {
   try { await navigator.clipboard.writeText(box.value); } catch { box.focus(); box.select(); ok = document.execCommand('copy'); }
   button('share-copy').textContent = ok ? '¡Copiado!' : 'Cópialo a mano';
 };
+// ───────── vídeo ─────────
+let filming = false, film: { blob: Blob; url: string } | null = null;
+const filmBox = $<HTMLDialogElement>('film'), clip = new Clip($<HTMLCanvasElement>('film-view')), player = $<HTMLVideoElement>('film-play');
+async function shoot() {
+  if (!open || !stage?.first || !trainer || !body) return;
+  const mind = trainer.best?.genes ?? open.memories[stage.world]?.mind; if (!mind) return;
+  const name = open.name; shareBox.close(); dropFilm(); $('film-title').textContent = 'Haciendo el vídeo…'; $('film-view').hidden = false; player.hidden = true; button('film-save').hidden = button('film-send').hidden = true;
+  filmBox.showModal(); filming = true; trainer.run(false);
+  const blob = await clip.record({ rig: body, world: stage.world, skin: SKINS[skin], name, first: stage.first, best: mind, herd: trainer.sample(12), gens: base + trainer.gen }, p => { $('film-bar').style.transform = `scaleX(${p})`; }).catch(() => null);
+  filming = false; trainer?.run(!document.hidden); if (!filmBox.open) return;
+  if (!blob) { $('film-title').textContent = 'No se ha podido hacer el vídeo. Prueba otra vez.'; return; }
+  film = { blob, url: URL.createObjectURL(blob) }; const file = new File([blob], `${name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'bicho'}.mp4`, { type: blob.type });
+  $('film-title').textContent = '¡Listo!'; $('film-view').hidden = true; player.hidden = false; player.src = film.url; void player.play().catch(() => { /* esperará a que le den */ });
+  button('film-save').hidden = false; button('film-save').onclick = () => { const a = document.createElement('a'); a.href = film!.url; a.download = file.name; a.click(); };
+  button('film-send').hidden = !navigator.canShare?.({ files: [file] }); button('film-send').onclick = () => { navigator.share({ files: [file] }).catch(() => { /* ha cerrado el menú */ }); };
+}
+function dropFilm() { player.pause(); player.removeAttribute('src'); if (film) URL.revokeObjectURL(film.url); film = null; }
+filmBox.onclose = () => { clip.cancel(); dropFilm(); }; button('film-close').onclick = () => filmBox.close(); button('share-film').onclick = shoot; button('share-film').hidden = true; void support().then(ok => { button('share-film').hidden = !ok; });
+
 /** Al abrir un enlace, primero se ve correr al rival. */
 function challenged(): boolean {
   const code = /^#r=([\w-]+)/.exec(location.hash)?.[1]; if (!location.hash.startsWith('#r')) return false;
@@ -296,21 +318,6 @@ function drawSketch(time: number) {
   }
   r.flush(px, !tweaking); r.end();
 }
-function drawLabels(labels: Label[]) {
-  const cam = stage!.camera(renderer.width, renderer.height); pen.textAlign = 'center';
-  for (const l of labels) {
-    let x = (l.x - cam.x) * cam.scale + cam.ax; const y = (l.y - cam.y) * cam.scale + cam.ay;
-    if (l.pin) { // el rival no se pierde de vista: si se sale, su nombre se queda en el borde
-      const edge = renderer.width - stage!.inset.right, away = metres(Math.abs(l.x - stage!.lead!.center()[0]));
-      if (x > edge - 20) { pen.textAlign = 'right'; x = edge - 16; l.text += ` a ${away} m →`; } else if (x < 20) { pen.textAlign = 'left'; x = 16; l.text = `← ${l.text} a ${away} m`; } else pen.textAlign = 'center';
-    } else pen.textAlign = 'center';
-    if (x < -80 || x > renderer.width + 80) continue;
-    pen.fillStyle = pen.strokeStyle = l.color; pen.font = `600 ${l.size}px "Fredoka Variable", sans-serif`;
-    if (l.tick) { pen.fillRect(x - 1, y + 6, 2, l.tick); if (l.text) pen.fillText(l.text, x, y + 36); }
-    else if (l.pole) { const top = y - l.pole * cam.scale; pen.setLineDash([3, 8]); pen.lineWidth = 3; pen.lineCap = 'round'; pen.beginPath(); pen.moveTo(x, y); pen.lineTo(x, top); pen.stroke(); pen.setLineDash([]); pen.fillText(l.text, x, top - 10); }
-    else { const low = Math.max(y, x < 260 ? 128 : 24); pen.lineWidth = 5; pen.lineJoin = 'round'; pen.strokeStyle = '#04141bb0'; pen.strokeText(l.text, x, low); pen.fillText(l.text, x, low); } // que no se meta bajo el marcador
-  }
-}
 let last = 0, frames = 0, slowFrames = 0, warm = 0;
 function adapt(dt: number) { // si no llega a ~45 fps de forma sostenida, baja la resolución antes que la fluidez
   if (document.hidden || dt > 0.25) { warm = 0; return; }
@@ -319,9 +326,10 @@ function adapt(dt: number) { // si no llega a ~45 fps de forma sostenida, baja l
   if (warm % 90 === 0) { if (slowFrames > 45 && renderer.density > 0.6) renderer.resize(innerWidth, innerHeight, Math.max(0.6, renderer.density * 0.8)); slowFrames = 0; }
 }
 function frame(ms: number) {
+  if (filming) { last = ms / 1000; warm = 0; requestAnimationFrame(frame); return; } // toda la potencia, para el vídeo
   const time = ms / 1000, gap = time - last, dt = Math.min(0.05, gap); last = time; adapt(gap); pen.clearRect(0, 0, renderer.width, renderer.height);
   if (stage) {
-    stage.update(dt); drawLabels(stage.draw(renderer, time)); lab.overlay(pen, stage.camera(renderer.width, renderer.height)); lab.draw(time, dt);
+    stage.update(dt); drawLabels(pen, stage.draw(renderer, time), stage, renderer.width, renderer.height); lab.overlay(pen, stage.camera(renderer.width, renderer.height)); lab.draw(time, dt);
     if (++frames % 3 === 0) {
       $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = !trainer ? `${stage.gen.toLocaleString('es-ES')} generaciones entrenando` : stage.lead ? `Generación ${stage.gen} · ${trainer.tries.toLocaleString('es-ES')} intentos` : 'Naciendo…';
       button('dare').disabled = !stage.lead; if (trainer) drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (trainer && stage.lead && !lab.isOpen) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card();

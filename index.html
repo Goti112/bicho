@@ -40,7 +40,7 @@
     <div id="card" role="status" hidden><p></p><div class="row"></div></div>
     <div class="row" id="switch" role="group" aria-label="Mundo"></div>
     <div class="row tools">
-      <button id="retouch" class="main">Retocar</button><button id="dare">Retar</button><button class="mine">Mis bichos</button><button id="more" popovertarget="options">Opciones</button>
+      <button id="retouch" class="main">Retocar</button><button id="dare">Compartir</button><button class="mine">Mis bichos</button><button id="more" popovertarget="options">Opciones</button>
     </div>
   </div>
 </section>
@@ -64,7 +64,12 @@
 <dialog id="share" aria-labelledby="share-title">
   <h2 id="share-title"></h2><p>Quien abra este enlace verá correr a tu bicho y tendrá que dibujar uno que le gane.</p>
   <input id="share-link" readonly aria-label="Enlace del reto"><p id="share-note" hidden>De momento solo funciona en este ordenador: la web aún no está publicada.</p>
-  <div class="row"><button id="share-close">Cerrar</button><button id="share-send" hidden>Enviar</button><button id="share-copy" class="main">Copiar enlace</button></div>
+  <div class="row"><button id="share-close">Cerrar</button><button id="share-film">Hacer un vídeo</button><button id="share-send" hidden>Enviar</button><button id="share-copy" class="main">Copiar enlace</button></div>
+</dialog>
+<dialog id="film" aria-labelledby="film-title">
+  <h2 id="film-title" role="status"></h2>
+  <div class="film"><canvas id="film-view"></canvas><video id="film-play" controls loop playsinline hidden></video></div><div class="bar"><i id="film-bar"></i></div>
+  <div class="row"><button id="film-close">Cerrar</button><button id="film-send" hidden>Enviar</button><button id="film-save" class="main" hidden>Descargar</button></div>
 </dialog>
 <p id="broken" hidden>Tu navegador no puede dibujar esto: hace falta WebGL2. Prueba a actualizarlo o a activar la aceleración gráfica.</p>
 <script type="module" src="/src/ui/main.ts"></script>

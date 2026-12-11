@@ -18,6 +18,8 @@ export interface Foe { rig: Rig; genes: Float32Array; name: string; skin: Skin }
 /** Lo que se ve correr: rondas de 10 s con lo mejor aprendido hasta ese momento. */
 export class Stage {
   lead: Sim | null = null; gen = 1; record = 0; x = 0; private where = 0;
+  /** Encuadre propio (vídeo): metros de ancho y a qué altura queda el suelo. */
+  shot: { wide: number; floor: number } | null = null;
   inset = { right: 0, bottom: 0 }; xray = false; onTick: ((s: Sim) => void) | null = null; onRound: (() => void) | null = null;
   /** Experimento en marcha: un cerebro con piezas apagadas contra el entero, o un campeón antiguo (era) contra el de ahora. */
   trial: { genes: Float32Array; against: Float32Array; mute: Uint8Array | null; era: number } | null = null; trialDelta: number | null = null;
@@ -115,6 +117,7 @@ export class Stage {
 
   camera(w: number, h: number): Camera {
     const { right, bottom } = this.inset, W = w - right, H = h - bottom, lab = right + bottom > 0;
+    if (this.shot) return { x: this.cam.x, y: this.cam.y, scale: W / this.shot.wide * this.zoom, ax: W * 0.42, ay: H * this.shot.floor };
     return { x: this.cam.x, y: this.cam.y, scale: Math.min(W / (lab ? 4.2 : 5.2), H / 3.9) * this.zoom, ax: W * (w < 640 ? 0.42 : 0.4), ay: H * (lab ? 0.8 : h < 520 ? 0.72 : w < 640 ? 0.64 : 0.71) };
   }
   draw(r: Renderer, time: number): Label[] {
