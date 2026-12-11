@@ -21,3 +21,8 @@ it('una mejora de verdad quita el aviso', () => {
   for (let i = 1; i <= 100; i++) gen(i, 5);
   expect(t.stuck).toBe(true); gen(101, 7); expect(t.stuck).toBe(false);
 });
+it('guarda a cada campeón para poder volver a verlo', () => {
+  const t = new Trainer({ skeleton: { nodes: [], chains: [] }, world: 'llano' });
+  gen(1, 1); gen(2, 1); gen(3, 4); gen(3, 5); gen(4, 2);
+  expect(t.champions.map(c => [c.gen, c.distance])).toEqual([[1, 1], [3, 5]]); expect(t.champions.at(-1)).toBe(t.best);
+});

@@ -9,6 +9,8 @@ export class Trainer {
   gen = 0; tries = 0; best: Champion | null = null; history: number[] = [];
   /** Marcas de cada intento, por generación (una muestra, para dibujar la nube). */
   readonly cloud: number[][] = [];
+  /** Cada vez que alguien se puso en cabeza, para poder volver a verlo correr. */
+  readonly champions: Champion[] = [];
   asleep = false; private step = -1e9; private lastGain = 0; private wanted = true;
   private workers: Worker[] = []; private last: (Report | undefined)[] = [];
 
@@ -30,7 +32,11 @@ export class Trainer {
   private receive(i: number, r: Report) {
     if (!this.workers.length) return; // ya se paró: resultado de un entrenamiento anterior
     this.last[i] = r; this.tries += r.size; this.gen = Math.max(this.gen, r.gen);
-    if (!this.best || r.fitness > this.best.fitness) this.best = { genes: r.genes, fitness: r.fitness, distance: r.distance, gen: this.gen };
+    if (!this.best || r.fitness > this.best.fitness) {
+      this.best = { genes: r.genes, fitness: r.fitness, distance: r.distance, gen: this.gen };
+      if (this.champions.at(-1)?.gen === this.gen) this.champions.pop();
+      this.champions.push(this.best);
+    }
     if (this.best.fitness > this.step + 0.1 + 0.04 * Math.abs(this.step)) { this.step = this.best.fitness; this.lastGain = this.gen; }
     if (this.idle >= REST && !this.asleep) { this.asleep = true; this.apply(); }
     if (r.gen % 12 === 0 && this.best.genes !== r.genes) this.send(this.workers[i], { migrant: this.best.genes });

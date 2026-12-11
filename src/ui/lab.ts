@@ -24,7 +24,7 @@ interface Spot { x: number; y: number; r: number }
 export class Lab {
   isOpen = false; tab: Tab = 'cerebro';
   private stage: Stage | null = null; private trainer: Trainer | null = null; private skeleton: Skeleton | null = null; private body: Anatomy | null = null;
-  private pinned = -1; private hover = -1; private mouse: { x: number; y: number } | null = null; private spots: Spot[] = []; private order: number[] = []; private place = new Int32Array(0); // orden en pantalla: por extremidad
+  private era = -1; private plot = { left: 0, right: 1, top: 0, bottom: 0, n: 1 }; private pinned = -1; private hover = -1; private mouse: { x: number; y: number } | null = null; private spots: Spot[] = []; private order: number[] = []; private place = new Int32Array(0); // orden en pantalla: por extremidad
   private feet: Uint8Array[] = []; private muscles: Float32Array[] = []; private speed: number[] = []; private level: number[] = []; private trail: [number, number][] = []; private push: Float32Array = new Float32Array(0);
   private useIn = new Float32Array(0); private useHid = new Float32Array(HIDDEN); private lastX = 0;
   private probe: Worker | null = null; private asked = 0; private answer: Answer | null = null; private askedFor: Float32Array | null = null;
@@ -41,8 +41,9 @@ export class Lab {
     root.querySelector<HTMLElement>('#xray')!.onclick = e => { const b = e.currentTarget as HTMLElement, on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); if (this.stage) this.stage.xray = on; };
     const place = (e: PointerEvent) => { const r = this.canvas.getBoundingClientRect(); this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; this.hover = this.near(this.mouse, e.pointerType === 'mouse' ? 14 : 24); this.canvas.style.cursor = this.hover >= 0 ? 'pointer' : ''; };
     this.canvas.onpointermove = place; this.canvas.onpointerleave = () => { this.mouse = null; this.hover = -1; };
-    this.canvas.onpointerdown = e => { place(e); if (this.tab === 'cerebro') this.pinned = this.hover === this.pinned ? -1 : this.hover; if (e.pointerType !== 'mouse') this.hover = -1; };
+    this.canvas.onpointerdown = e => { place(e); if (this.tab === 'cerebro') this.pinned = this.hover === this.pinned ? -1 : this.hover; else if (this.tab === 'evolucion') this.pickEra(); if (e.pointerType !== 'mouse') this.hover = -1; };
     this.canvas.onkeydown = e => {
+      if (this.tab === 'evolucion' && this.trainer) { const m = this.trainer.champions.length, d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d && m) { e.preventDefault(); this.era = this.era < 0 ? m - 1 : Math.max(0, Math.min(m - 1, this.era + d)); } return; }
       if (this.tab !== 'cerebro' || !this.stage) return; const n = this.units, d = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
       if (d) { e.preventDefault(); this.pinned = this.order[((this.pinned < 0 ? (d > 0 ? -1 : 0) : this.place[this.pinned]) + d + n) % n]; } else if ((e.key === 'Enter' || e.key === ' ') && this.pinned >= 0) { e.preventDefault(); this.flip(this.pinned); }
     };
@@ -53,7 +54,7 @@ export class Lab {
 
   /** Se llama al empezar a entrenar un bicho o cambiar de mundo. */
   attach(stage: Stage, trainer: Trainer, skeleton: Skeleton) {
-    this.stage = stage; this.trainer = trainer; this.skeleton = skeleton; this.body = anatomy(stage.rig); this.sort(); this.pinned = this.hover = -1; this.answer = this.askedFor = this.genes = null;
+    this.stage = stage; this.trainer = trainer; this.skeleton = skeleton; this.body = anatomy(stage.rig); this.sort(); this.era = this.pinned = this.hover = -1; this.answer = this.askedFor = this.genes = null;
     this.useIn = new Float32Array(stage.rig.IN); this.useHid.fill(0); this.push = new Float32Array(stage.rig.n); this.flash = new Float32Array(stage.rig.genes); this.clear();
     stage.onTick = s => { if (this.isOpen) this.listen(s); }; stage.onRound = () => { this.clear(); this.ask(); }; this.layout();
   }
@@ -71,7 +72,7 @@ export class Lab {
   show(tab: Tab) {
     this.tab = tab; this.hover = -1; this.info = ''; this.root.dataset.tab = tab;
     for (const t of this.root.querySelectorAll<HTMLElement>('[role=tab]')) { const on = t.dataset.tab === tab; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; }
-    this.canvas.tabIndex = tab === 'cerebro' ? 0 : -1;
+    this.canvas.tabIndex = tab === 'pasos' ? -1 : 0;
   }
   /** Le deja sitio al bicho en la parte de pantalla que no tapa el panel. */
   layout() {
@@ -97,9 +98,14 @@ export class Lab {
     this.askedFor = genes; this.probe.postMessage({ id: ++this.asked, skeleton: this.skeleton!, world: s.world, genes } satisfies Ask);
   }
   private loss(u: number) { return this.answer ? this.answer.whole - this.answer.without[u] : null; }
-  private muted(u: number) { return !!this.stage?.trial?.mute[u]; }
+  private muted(u: number) { return !!this.stage?.trial?.mute?.[u]; }
+  /** El campeón que mandaba en la generación que se ha tocado. */
+  private pickEra() {
+    const m = this.mouse, p = this.plot, all = this.trainer?.champions; if (!m || !all?.length || m.x < p.left - 8 || m.x > p.right + 8 || m.y > p.bottom + 8) return;
+    const g = (m.x - p.left) / (p.right - p.left) * p.n + 1; let i = 0; while (i + 1 < all.length && all[i + 1].gen <= g) i++; this.era = i === this.era ? -1 : i;
+  }
   private flip(u: number) {
-    const s = this.stage!; if (u < 0) return; const mute = s.trial ? s.trial.mute.slice() : new Uint8Array(this.units); mute[u] ^= 1; s.experiment(mute.some(v => v) ? mute : null);
+    const s = this.stage!; if (u < 0) return; const mute = s.trial?.mute ? s.trial.mute.slice() : new Uint8Array(this.units); mute[u] ^= 1; s.experiment(mute.some(v => v) ? mute : null);
   }
 
   // ───────── palabras ─────────
@@ -117,7 +123,7 @@ export class Lab {
     return `${what} ${cost}`;
   }
   private write() {
-    const s = this.stage!, r = s.rig, u = this.focus, off = s.trial ? s.trial.mute.reduce((a, b) => a + b, 0) : 0; let title = '', text = ''; const actions: [string, () => void][] = [];
+    const s = this.stage!, r = s.rig, u = this.focus, off = s.trial?.mute ? s.trial.mute.reduce((a, b) => a + b, 0) : 0; let title = '', text = ''; const actions: [string, () => void][] = [];
     if (this.tab === 'cerebro') {
       const race = s.trialDelta === null ? 'Corre contra el mismo cerebro entero.' : `Ha quedado a ${metres(Math.abs(s.trialDelta))} m ${s.trialDelta < 0 ? 'por detrás' : 'por delante'} del cerebro entero.`;
       if (u >= 0 && this.muted(u)) { title = `${this.name(u)}: ${off > 1 ? `apagado, con ${off - 1} más` : 'apagado'}`; text = race; }
@@ -132,9 +138,19 @@ export class Lab {
       title = `${num(Math.max(0, mean(this.speed)))} m/s`; text = `${num(steps / n * 60)} pasos por segundo · ${Math.round(air / n * 100)} % del tiempo sin apoyar ninguna punta · ${Math.round(mean(this.level.map(Math.abs)) * 57.3)}° de inclinación media`;
     } else {
       const t = this.trainer!, first = s.first, best = t.best?.genes; let same = 0; if (first && best) for (let k = 0; k < best.length; k++) if (best[k] === first[k]) same++;
-      title = `${r.genes} genes`; text = `El mejor conserva ${best ? Math.round(same / best.length * 100) : 100} % de los del primer intento. Cada cuadro es uno. Para ganar cuenta avanzar, y también ir erguido.`;
+      const past = s.trial?.era ? s.trial : null, c = t.champions[this.era];
+      if (past) {
+        title = `Generación ${past.era} contra la de ahora`; text = s.trialDelta === null ? 'El fantasma es el mejor de ahora.' : `La de entonces se queda a ${metres(Math.abs(s.trialDelta))} m ${s.trialDelta < 0 ? 'por detrás' : 'por delante'}.`;
+        actions.push(['Volver al de ahora', () => s.experiment(null)]);
+      }
+      if (c && past?.era !== s.base + c.gen) { if (!past) { title = `El mejor de la generación ${s.base + c.gen}`; text = `Hacía ${metres(c.distance)} m en 10 segundos.`; } actions.unshift(['Verlo correr', () => s.rewind(c.genes, s.base + c.gen)]); }
+      const key = title + text + actions.map(a => a[0]); if (c || past) { this.put(title, text, actions, key); return; }
+      title = `${r.genes} genes`; text = `El mejor conserva ${best ? Math.round(same / best.length * 100) : 100} % de los del primer intento. Cada cuadro es uno. Toca la curva para volver a ver a un campeón antiguo.`;
     }
-    const key = title + text + actions.map(a => a[0]); if (key === this.info) return; this.info = key;
+    this.put(title, text, actions, title + text + actions.map(a => a[0]));
+  }
+  private put(title: string, text: string, actions: [string, () => void][], key: string) {
+    if (key === this.info) return; this.info = key;
     const box = this.root.querySelector('.info')!, p = box.querySelector('p')!, b = document.createElement('b'); b.textContent = title; p.replaceChildren(b, ` ${text}`);
     const row = box.querySelector('div')!; row.replaceChildren(...actions.map(([label, run]) => { const x = document.createElement('button'); x.textContent = label; x.onclick = run; return x; }));
   }
@@ -167,7 +183,7 @@ export class Lab {
     // agrupadas por color e intensidad: unas pocas pasadas en vez de cientos
     const lines = new Map<number, Path2D>(), dots = [new Path2D(), new Path2D()], LV = 8;
     const wire = (a: number, b: number, w: number, x: number, seed: number) => {
-      const v = w * (f === a || f === b ? Math.sign(x || 1) * Math.max(0.6, Math.abs(x)) : x); // al elegir una pieza, sus conexiones se ven aunque esté callada
+      const v = w * (f === a || f === b ? Math.sign(x || 1) * Math.max(1.1, Math.abs(x)) : x); // al elegir una pieza, sus conexiones se ven aunque esté callada
 
       const mine = f < 0 || f === a || f === b, m = Math.min(1, Math.abs(v) * 0.55); if (!mine ? m < 0.12 : m < 0.05) return;
       const p = P[a], q = P[b], mx = (p.x + q.x) / 2, side = v > 0 ? 0 : 1, key = side * 100 + (mine ? 1 + Math.round(m * LV) : 0);
@@ -227,7 +243,9 @@ export class Lab {
     g.fillStyle = 'rgba(120,190,255,.42)'; const jump = Math.max(1, Math.ceil(cloud.length / 260)), r = N > 120 ? 1.2 : 1.8, wide = (right - left) / N;
     for (let k = 0; k < cloud.length; k += jump) cloud[k]?.forEach((v, i) => { if (v >= min) g.fillRect(X(k) + ((i * 0.618) % 1 - 0.5) * wide * 0.8 * jump - r, Y(v) - r, r * 2, r * 2); });
     g.strokeStyle = '#ffd45e'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); hist.forEach((v, k) => g.lineTo(X(k), Y(v))); g.stroke();
-    this.text('generación 1', left, bottom + 13, 12); this.text(`${hist.length}`, right, bottom + 13, 12, SOFT, 'right');
+    this.plot = { left, right, top, bottom, n: N }; const running = this.stage!.trial?.era ?? 0;
+    t.champions.forEach((c, i) => { const on = i === this.era, live = running === this.stage!.base + c.gen, x = X(c.gen - 1), y = Y(c.distance); g.fillStyle = '#061c26'; g.beginPath(); g.arc(x, y, on || live ? 9 : 5, 0, 7); g.fill(); g.fillStyle = live ? INK : '#ffd45e'; g.beginPath(); g.arc(x, y, on || live ? 6.5 : 3.5, 0, 7); g.fill(); });
+    this.text(`generación ${this.stage!.base + 1}`, left, bottom + 13, 12); this.text(`${this.stage!.base + hist.length}`, right, bottom + 13, 12, SOFT, 'right');
     // ADN: azul frena, amarillo empuja; destella lo que acaba de cambiar
     if (!genes) return; if (this.genes !== genes) { if (this.genes) for (let k = 0; k < genes.length; k++) if (genes[k] !== this.genes[k]) this.flash[k] = 1; this.genes = genes; }
     const y0 = h - dna - 2, m = this.mouse; genes.forEach((v, k) => {
@@ -238,7 +256,7 @@ export class Lab {
     const k = Math.floor((m.y - y0) / ch) * cols + Math.floor((m.x - 2) / cell);
     if (m.y >= y0 && m.x < 2 + cols * cell && k >= 0 && k < genes.length) { g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(1 + (k % cols) * cell, y0 - 1 + Math.floor(k / cols) * ch, cell + 0.5, ch + 0.5); this.tip([describeGene(k, this.stage!.rig, this.body!, HIDDEN), `Peso: ${signed(genes[k])}`], m.x, m.y, w, h); }
     else if (m.x > left && m.x < right && m.y > top && m.y < bottom) {
-      const q = Math.min(hist.length - 1, Math.max(0, Math.floor((m.x - left) / (right - left) * N))), all = (cloud[q] ?? []).slice().sort((a, b) => a - b); if (hist.length) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(X(q), top, 1, bottom - top); this.tip([`Generación ${q + 1}`, `Va ganando: ${metres(hist[q])} m`, ...(all.length ? [`Intento típico: ${num(all[all.length >> 1])} m`] : [])], m.x, m.y, w, h); }
+      const q = Math.min(hist.length - 1, Math.max(0, Math.floor((m.x - left) / (right - left) * N))), all = (cloud[q] ?? []).slice().sort((a, b) => a - b); if (hist.length) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(X(q), top, 1, bottom - top); this.tip([`Generación ${this.stage!.base + q + 1}`, `Va ganando: ${metres(hist[q])} m`, ...(all.length ? [`Intento típico: ${num(all[all.length >> 1])} m`] : [])], m.x, m.y, w, h); }
     }
   }
   private tip(lines: string[], x: number, y: number, w: number, h: number) {
@@ -258,7 +276,7 @@ export class Lab {
     for (let j = 0; j < rig.J; j++) {
       const m = rig.jm[j], x = X(s.x[m]), y = Y(s.y[m]), v = s.output[j], from = Math.atan2(s.y[rig.jb[j]] - s.y[m], s.x[rig.jb[j]] - s.x[m]); g.fillStyle = '#061c26'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
       g.strokeStyle = rgba(v > 0 ? POS : NEG, 1); g.lineWidth = 4; g.beginPath(); g.arc(x, y, 11, from, from + v * 2.4, v < 0); g.stroke(); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill();
-      if (j === u || (sense >= 0 && sense === j && focus < rig.IN)) { g.strokeStyle = '#ffd45e'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 21, 0, 7); g.stroke(); g.font = `600 15px ${FONT}`; g.textAlign = 'center'; g.fillStyle = INK; g.fillText(b.joints[j].name, x, y - 30); }
+      if (j === u || (sense >= 0 && sense === j && focus < rig.IN)) { g.strokeStyle = '#ffd45e'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 21, 0, 7); g.stroke(); g.font = `600 15px ${FONT}`; g.textAlign = 'center'; g.lineWidth = 5; g.strokeStyle = '#04141be0'; g.strokeText(b.joints[j].name, x, y - 30); g.fillStyle = INK; g.fillText(b.joints[j].name, x, y - 30); }
     }
     const [cx, cy] = s.center(), x = X(cx), y = Y(cy); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.fillStyle = '#061c26'; for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(x, y); g.arc(x, y, 7, a, a + Math.PI / 2); g.fill(); }
     g.restore();

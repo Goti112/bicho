@@ -252,7 +252,7 @@ function drawLabels(labels: Label[]) {
     pen.fillStyle = pen.strokeStyle = l.color; pen.font = `600 ${l.size}px "Fredoka Variable", sans-serif`;
     if (l.tick) { pen.fillRect(x - 1, y + 6, 2, l.tick); if (l.text) pen.fillText(l.text, x, y + 36); }
     else if (l.pole) { const top = y - l.pole * cam.scale; pen.setLineDash([3, 8]); pen.lineWidth = 3; pen.lineCap = 'round'; pen.beginPath(); pen.moveTo(x, y); pen.lineTo(x, top); pen.stroke(); pen.setLineDash([]); pen.fillText(l.text, x, top - 10); }
-    else pen.fillText(l.text, x, y);
+    else { const low = Math.max(y, x < 260 ? 128 : 24); pen.lineWidth = 5; pen.lineJoin = 'round'; pen.strokeStyle = '#04141bb0'; pen.strokeText(l.text, x, low); pen.fillText(l.text, x, low); } // que no se meta bajo el marcador
   }
 }
 let last = 0, frames = 0, slowFrames = 0, warm = 0;
