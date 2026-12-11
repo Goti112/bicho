@@ -3,7 +3,7 @@ import { WORLDS, type WorldId } from '../core/worlds';
 import { SKINS, type SkinId } from '../view/palettes';
 
 /** Lo que un bicho recuerda de un mundo. */
-export interface Memory { mind: Float32Array; first: Float32Array; record: number; gens: number; tries: number }
+export interface Memory { mind: Float32Array; first: Float32Array; record: number; gens: number; tries: number; reach?: number } // record: lo que se ha visto correr; reach: lo que hace ya el mejor cerebro
 export type Memories = Partial<Record<WorldId, Memory>>;
 export interface Drawing { size: [number, number]; strokes: Pt[][]; edits: Edit[] }
 /** Un cuerpo concreto y lo que se aprendió con él. */
@@ -21,9 +21,10 @@ export function kinship(a: Skeleton, b: Skeleton): Kinship {
 /** Cambia el cuerpo conservando lo aprendido; el de antes queda guardado para comparar o volver. */
 export function tweak(c: Creature, next: Drawing & { skeleton: Skeleton }) {
   c.before = { size: c.size, strokes: c.strokes, edits: c.edits, skeleton: c.skeleton, memories: c.memories };
-  c.memories = Object.fromEntries(Object.entries(c.memories).map(([w, m]) => [w, { ...m, record: 0 }])); // los récords eran del otro cuerpo
+  c.memories = Object.fromEntries(Object.entries(c.memories).map(([w, m]) => [w, { ...m, record: 0, reach: 0 }])); // los récords eran del otro cuerpo
   Object.assign(c, structuredClone({ size: next.size, strokes: next.strokes, edits: next.edits, skeleton: next.skeleton }));
 }
+export const mark = (m?: Memory) => Math.max(m?.record ?? 0, m?.reach ?? 0);
 export function revert(c: Creature) { if (c.before) { Object.assign(c, c.before); c.before = null; } }
 
 // ───────── guardado ─────────

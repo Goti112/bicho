@@ -1,12 +1,16 @@
-import { metres, type Label, type Stage } from './stage';
+import type { Sim } from '../core/sim';
+import type { Camera } from './renderer';
+import { metres, type Label } from './stage';
+
+interface Scene { camera(w: number, h: number): Camera; inset: { right: number }; lead: Sim | null }
 
 /** Rótulos sobre la escena: metros, récord y nombres. */
-export function drawLabels(pen: CanvasRenderingContext2D, labels: Label[], stage: Stage, width: number, height: number) {
+export function drawLabels(pen: CanvasRenderingContext2D, labels: Label[], stage: Scene, width: number, height: number) {
   const cam = stage.camera(width, height); pen.textAlign = 'center';
   for (const l of labels) {
     let x = (l.x - cam.x) * cam.scale + cam.ax; const y = (l.y - cam.y) * cam.scale + cam.ay;
-    if (l.pin) { // el rival no se pierde de vista: si se sale, su nombre se queda en el borde
-      const edge = width - stage.inset.right, away = metres(Math.abs(l.x - stage.lead!.center()[0]));
+    if (l.pin && stage.lead) { // el rival no se pierde de vista: si se sale, su nombre se queda en el borde
+      const edge = width - stage.inset.right, away = metres(Math.abs(l.x - stage.lead.center()[0]));
       if (x > edge - 20) { pen.textAlign = 'right'; x = edge - 16; l.text += ` a ${away} m →`; } else if (x < 20) { pen.textAlign = 'left'; x = 16; l.text = `← ${l.text} a ${away} m`; } else pen.textAlign = 'center';
     } else pen.textAlign = 'center';
     if (x < -80 || x > width + 80) continue;

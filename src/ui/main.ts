@@ -9,8 +9,9 @@ import { Trainer } from '../train/trainer';
 import { SKINS, type SkinId } from '../view/palettes';
 import { Renderer } from '../view/renderer';
 import { metres, versus, Stage, type Foe } from '../view/stage';
-import { kinship, restore, revert, store, tweak, type Creature, type Kinship } from './creatures';
+import { kinship, mark, restore, revert, store, tweak, type Creature, type Kinship } from './creatures';
 import { drawLabels } from '../view/labels';
+import { Derby, type Entrant } from '../view/derby';
 import { Clip, support } from './clip';
 import { Lab } from './lab';
 import { fillList } from './list';
@@ -108,7 +109,9 @@ const NAMES = ['Trueno', 'Paco', 'Señor Patas', 'Croqueta', 'Turbo', 'Manolo', 
 const ABOUT: Record<WorldId, string> = { llano: 'Para empezar', montana: 'Cuestas serias', hielo: 'Resbala muchísimo', luna: 'Saltos enormes' };
 const PLACE: Record<WorldId, string> = { llano: 'el Llano', montana: 'la Montaña', hielo: 'el Hielo', luna: 'la Luna' };
 const dialog = $<HTMLDialogElement>('birth'), nameBox = $<HTMLInputElement>('name');
-const suggest = () => { let n = nameBox.value; while (n === nameBox.value) n = NAMES[Math.floor(Math.random() * NAMES.length)]; nameBox.value = n; };
+const suggest = () => { // sin repetir los que ya tienes, mientras queden
+  const free = NAMES.filter(n => n !== nameBox.value && !all.some(c => c.name === n)), from = free.length ? free : NAMES; nameBox.value = from[Math.floor(Math.random() * from.length)];
+};
 for (const w of Object.values(WORLDS)) {
   const card = document.createElement('label'); card.className = `world w-${w.id}`;
   card.innerHTML = `<input type="radio" name="world" value="${w.id}">${w.name}<small>${ABOUT[w.id]}</small>`; $('worlds').append(card);
@@ -139,7 +142,9 @@ dialog.onclose = () => {
 const lab = new Lab($('lab'), on => document.body.classList.toggle('lab', on));
 button('brain').onclick = () => lab.open();
 function toDraw() { lab.close(); leave(); renderer.fade = 0; renderer.setWorld('llano'); $('shout').classList.remove('on'); document.body.dataset.screen = 'draw'; }
-function blank() { toDraw(); open = null; strokes = []; edits = []; nameBox.value = ''; touched = false; setTweak(false); rebuild(); save(); }
+function blank() { toDraw(); open = null; strokes = []; edits = []; nameBox.value = ''; touched = false; setTweak(false); setSkin(fresh()); rebuild(); save(); }
+/** El color menos visto entre los guardados, para que cada bicho nazca distinto. */
+function fresh(): SkinId { const uses = (id: SkinId) => all.filter(c => c.skin === id).length + (duel && skinOf(duel) === id ? 50 : 0); return (Object.keys(SKINS) as SkinId[]).reduce((a, b) => uses(b) < uses(a) ? b : a); }
 /** Pone un bicho guardado en el lienzo tal como se dibujó. */
 function load(c: Creature) { open = c; strokes = structuredClone(c.strokes); edits = structuredClone(c.edits); [lastW, lastH] = c.size; nameBox.value = c.name; touched = false; setSkin(c.skin); setTweak(false); fit(); rebuild(); }
 function play(c: Creature) { leave(); load(c); if (!made) return; made.skeleton = c.skeleton; body = rig(c.skeleton); enter(duel ? duel.world : c.world); }
@@ -149,7 +154,7 @@ function showMine() {
   fillList(mine.querySelector('ul')!, all, open, c => { sound.wake(); mine.close(); if (c !== open || !trainer) play(c); }, c => {
     all = all.filter(o => o !== c); if (c === open) blank(); save(); rebuild(); if (all.length) showMine(); else mine.close();
   });
-  if (!mine.open) mine.showModal();
+  button('race-all').hidden = racers().length < 2; if (!mine.open) mine.showModal();
 }
 for (const b of document.querySelectorAll<HTMLElement>('.mine')) b.onclick = showMine;
 button('mine-close').onclick = () => mine.close(); button('another').onclick = () => { mine.close(); blank(); };
@@ -160,7 +165,7 @@ let soundOff = false; try { soundOff = localStorage.getItem('bicho:mute') === '1
 const sound = new Sound(soundOff);
 function save() { store({ open: open?.id ?? null, draft: { size: [innerWidth, innerHeight], strokes, edits, skin }, list: all }); }
 function remember() {
-  if (open && stage?.first && trainer?.best) { open.memories[stage.world] = { mind: trainer.best.genes, first: stage.first, record: stage.mark, gens: base + trainer.gen, tries: trainer.tries }; open.touched = Date.now(); }
+  if (open && stage?.first && trainer?.best) { open.memories[stage.world] = { mind: trainer.best.genes, first: stage.first, record: stage.mark, gens: base + trainer.gen, tries: trainer.tries, reach: trainer.best.distance }; open.touched = Date.now(); }
   save();
 }
 let kept: Stage['options'] | undefined; // clones, fantasma y cámara lenta se mantienen entre carreras
@@ -168,7 +173,7 @@ let base = 0; // generaciones de sesiones anteriores en este mundo
 const say = (text: string, ms: number) => { const el = $('shout'); el.textContent = text; el.classList.add('on'); clearTimeout(shoutTimer); shoutTimer = window.setTimeout(() => el.classList.remove('on'), ms); };
 function leave() {
   if (stage) { remember(); kept = stage.options; }
-  trainer?.stop(); trainer = null; stage = null; lab.detach();
+  trainer?.stop(); trainer = null; stage = null; derby = null; lab.detach();
 }
 function enter(world: WorldId) {
   if (!body || !made || !open) return;
@@ -201,7 +206,7 @@ function card() {
   if (!trainer) {
     if (!duel) return; const d = duel;
     text = `${d.name} te reta en ${PLACE[d.world]}: ${metres(d.mark)} m en 10 segundos.`;
-    actions.push(['Ahora no', () => { endDuel(); if (open) { toDraw(); load(open); } else blank(); }]); if (all.length) actions.push(['Elegir uno mío', showMine]); actions.push(['Dibujar un rival', () => { sound.wake(); keepDuel(); blank(); if (skin === skinOf(d)) setSkin(other(skin)); }]);
+    actions.push(['Ahora no', () => { endDuel(); if (open) { toDraw(); load(open); } else blank(); }]); if (all.length) actions.push(['Elegir uno mío', showMine]); actions.push(['Dibujar un rival', () => { sound.wake(); keepDuel(); blank(); }]);
   } else if (!open) return;
   else if (stage.foe && duel) {
     const n = duel.name, d = stage.foeDelta, best = stage.foeBest; up = best > 0;
@@ -261,6 +266,33 @@ async function shoot() {
 }
 function dropFilm() { player.pause(); player.removeAttribute('src'); if (film) URL.revokeObjectURL(film.url); film = null; }
 filmBox.onclose = () => { clip.cancel(); dropFilm(); }; button('film-close').onclick = () => filmBox.close(); button('share-film').onclick = shoot; button('share-film').hidden = true; void support().then(ok => { button('share-film').hidden = !ok; });
+
+// ───────── carrera entre todos ─────────
+let derby: Derby | null = null, rows = new Map<string, HTMLLIElement>();
+const racers = () => all.filter(c => Object.keys(c.memories).length);
+/** Cada uno corre con lo que aprendió en ese mundo o, si no lo ha pisado, con lo que sepa de otro. */
+function startDerby(world: WorldId) {
+  const reach = (c: Creature) => c.memories[world] ? mark(c.memories[world]) : -1, ids = Object.keys(SKINS) as SkinId[], taken = new Set<SkinId>();
+  const list = racers().sort((a, b) => reach(b) - reach(a)).slice(0, ids.length).flatMap((c): Entrant[] => {
+    const r = rig(c.skeleton), m = c.memories[world] ?? c.memories[c.world] ?? Object.values(c.memories)[0]; if (!r || !m) return [];
+    const id = taken.has(c.skin) ? ids.find(s => !taken.has(s))! : c.skin; taken.add(id); return [{ name: c.name, rig: r, genes: m.mind, skin: SKINS[id] }];
+  });
+  if (list.length < 2) return;
+  lab.close(); leave(); derby = new Derby(world, list); renderer.setWorld(world); document.body.dataset.screen = 'derby'; $('shout').classList.remove('on');
+  for (const b of $('derby-switch').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.world === world));
+  rows = new Map(derby.ranking().map(p => { const li = document.createElement('li'), dot = document.createElement('i'), name = document.createElement('b'), x = document.createElement('span'); dot.style.background = p.css; name.textContent = p.name; li.append(dot, name, x); return [p.css, li]; }));
+  $('ranking').replaceChildren(...rows.values()); $('ranking').classList.remove('done');
+}
+function showRanking() {
+  derby!.ranking().forEach((p, i) => { const li = rows.get(p.css)!; li.style.transform = `translateY(${i * 44}px)`; li.dataset.place = String(i); li.lastElementChild!.textContent = `${metres(p.x)} m`; });
+  if (derby!.done && !$('ranking').classList.contains('done')) { $('ranking').classList.add('done'); sound.record(); }
+}
+for (const w of Object.values(WORLDS)) { const b = document.createElement('button'); b.textContent = w.name; b.dataset.world = w.id; b.onclick = () => startDerby(w.id); $('derby-switch').append(b); }
+button('race-all').onclick = () => { sound.wake(); mine.close(); startDerby(home()); };
+/** Donde más bichos han entrenado. */
+const home = () => (Object.keys(WORLDS) as WorldId[]).map(w => ({ w, n: racers().filter(c => c.memories[w]).length + (stage?.world === w ? 0.5 : 0) })).reduce((a, b) => b.n > a.n ? b : a).w;
+button('derby-again').onclick = () => { if (derby) startDerby(derby.world); };
+button('derby-close').onclick = () => { if (open) play(open); else blank(); };
 
 /** Al abrir un enlace, primero se ve correr al rival. */
 function challenged(): boolean {
@@ -328,7 +360,8 @@ function adapt(dt: number) { // si no llega a ~45 fps de forma sostenida, baja l
 function frame(ms: number) {
   if (filming) { last = ms / 1000; warm = 0; requestAnimationFrame(frame); return; } // toda la potencia, para el vídeo
   const time = ms / 1000, gap = time - last, dt = Math.min(0.05, gap); last = time; adapt(gap); pen.clearRect(0, 0, renderer.width, renderer.height);
-  if (stage) {
+  if (derby) { derby.update(dt); drawLabels(pen, derby.draw(renderer, time), derby, renderer.width, renderer.height); if (++frames % 6 === 0) showRanking(); }
+  else if (stage) {
     stage.update(dt); drawLabels(pen, stage.draw(renderer, time), stage, renderer.width, renderer.height); lab.overlay(pen, stage.camera(renderer.width, renderer.height)); lab.draw(time, dt);
     if (++frames % 3 === 0) {
       $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = !trainer ? `${stage.gen.toLocaleString('es-ES')} generaciones entrenando` : stage.lead ? `Generación ${stage.gen} · ${trainer.tries.toLocaleString('es-ES')} intentos` : 'Naciendo…';
