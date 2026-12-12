@@ -260,7 +260,7 @@ async function shoot() {
   filming = false; trainer?.run(!document.hidden); if (!filmBox.open) return;
   if (!blob) { $('film-title').textContent = 'No se ha podido hacer el vídeo. Prueba otra vez.'; return; }
   film = { blob, url: URL.createObjectURL(blob) }; const file = new File([blob], `${name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'bicho'}.mp4`, { type: blob.type });
-  $('film-title').textContent = '¡Listo!'; $('film-view').hidden = true; player.hidden = false; player.src = film.url; void player.play().catch(() => { /* esperará a que le den */ });
+  $('film-title').textContent = '¡Listo!'; $('film-view').hidden = true; player.hidden = false; player.src = film.url; player.muted = sound.muted; void player.play().catch(() => { player.muted = true; return player.play(); }).catch(() => { /* esperará a que le den */ }); // sin un clic reciente, algunos solo dejan arrancar en silencio
   button('film-save').hidden = false; button('film-save').onclick = () => { const a = document.createElement('a'); a.href = film!.url; a.download = file.name; a.click(); };
   button('film-send').hidden = !navigator.canShare?.({ files: [file] }); button('film-send').onclick = () => { navigator.share({ files: [file] }).catch(() => { /* ha cerrado el menú */ }); };
 }

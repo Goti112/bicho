@@ -4,8 +4,8 @@ import type { Skin } from '../view/palettes';
 import { Renderer } from '../view/renderer';
 import { drawLabels } from '../view/labels';
 import { metres, Stage } from '../view/stage';
-import { mp4, type Sample } from './mp4';
-import { Sound } from './sound';
+import { mp4, type Audio, type Sample } from './mp4';
+import { Tape } from './sound';
 
 export interface Take { rig: Rig; world: WorldId; skin: Skin; name: string; first: Float32Array; best: Float32Array; herd: Float32Array[]; gens: number }
 const W = 360, H = 640, K = 2, INTRO = 3, RACE = 10, END = 1.6, TOTAL = INTRO + RACE + END, FONT = '"Fredoka Variable", sans-serif';
@@ -27,20 +27,41 @@ export const support = () => known ??= (async () => {
   return null;
 })();
 
+/** AAC, que suena en todas partes; donde no lo hay (Chrome en Linux), Opus. null si no se puede: el vídeo sale mudo. */
+async function press(tape: Tape): Promise<Audio | null> {
+  if (typeof AudioEncoder === 'undefined') return null;
+  const pcm = await tape.develop(), rate = tape.rate;
+  for (const kind of ['aac', 'opus'] as const) {
+    const packets: Uint8Array[] = []; let card: Uint8Array | null = null, bad = false, frame = 0;
+    const encoder = new AudioEncoder({ error: () => { bad = true; }, output: (chunk, meta) => {
+      const d = meta?.decoderConfig?.description; if (d && !card) card = ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice() : new Uint8Array(d).slice();
+      const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); packets.push(data); frame ||= Math.round((chunk.duration ?? 0) * rate / 1e6);
+    } });
+    try {
+      encoder.configure({ codec: kind === 'aac' ? 'mp4a.40.2' : 'opus', sampleRate: rate, numberOfChannels: 1, bitrate: 96000 });
+      for (let i = 0; i < pcm.length; i += 9600) { const data = pcm.slice(i, i + 9600), a = new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfChannels: 1, numberOfFrames: data.length, timestamp: Math.round(i * 1e6 / rate), data }); encoder.encode(a); a.close(); }
+      await encoder.flush(); const c = card as Uint8Array | null; if (bad || !c || !packets.length || (kind === 'opus' && c.length < 19)) continue;
+      return { packets, kind, card: c, rate, frame: kind === 'aac' ? 1024 : frame || 960, skip: kind === 'opus' ? c[10] | c[11] << 8 : 0 };
+    } catch { /* se prueba el siguiente */ } finally { if (encoder.state !== 'closed') encoder.close(); }
+  }
+  return null;
+}
+
 /** Vídeo vertical: cómo empezó y cómo corre ahora. Se hace aquí mismo, fotograma a fotograma: sale fluido aunque el equipo sea lento. */
 export class Clip {
-  private readonly gl = document.createElement('canvas'); private renderer: Renderer | null = null; private run = 0; private readonly mute = new Sound(true);
+  private readonly gl = document.createElement('canvas'); private renderer: Renderer | null = null; private run = 0;
   constructor(private readonly view: HTMLCanvasElement) { view.width = W * K; view.height = H * K; }
 
   /** Devuelve el vídeo, o null si se cancela. */
   async record(t: Take, progress: (part: number) => void): Promise<Blob | null> {
     const config = await support(), run = ++this.run; if (!config) return null; const FPS = config.framerate!; // VP9 cuesta el doble de codificar: va a 30
-    await document.fonts.load(`650 30px ${FONT}`);
+    await document.fonts.load(`650 30px ${FONT}`); const tape = new Tape(TOTAL); tape.muted = true;
     const r = this.renderer ??= new Renderer(this.gl), g = this.view.getContext('2d')!; r.resize(W, H, K); r.setWorld(t.world);
     const quiet = () => { /* los textos del vídeo son otros */ }, scene = (mind: Float32Array, gens: number, herd: Float32Array[]) => {
-      const s = new Stage(t.rig, t.world, { best: { genes: mind }, ready: true, gen: 0, sample: () => herd }, t.skin, { mind, first: t.first, gens, record: 0 }, this.mute, quiet); s.shot = { wide: 3.7, floor: 0.76 }; s.next(); return s;
+      const s = new Stage(t.rig, t.world, { best: { genes: mind }, ready: true, gen: 0, sample: () => herd }, t.skin, { mind, first: t.first, gens, record: 0 }, tape, quiet); s.shot = { wide: 3.7, floor: 0.76 }; s.next(); return s;
     };
     const before = scene(t.first, 0, []); for (let i = 0; i < 30; i++) before.update(1 / FPS); // arranca ya en marcha: el primer fotograma hace de miniatura
+    tape.muted = false; let ended = false;
     let now: Stage | null = null, at = 0;
     const draw = (time: number) => {
       const s = now ?? before, labels = s.draw(r, time); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.gl, 0, 0, W * K, H * K); g.setTransform(K, 0, 0, K, 0, 0);
@@ -58,14 +79,15 @@ export class Clip {
     try {
       encoder.configure(config); let pause = performance.now();
       for (let i = 0; i < TOTAL * FPS; i++) {
-        at = i / FPS; if (!now && at >= INTRO) now = scene(t.best, t.gens, t.herd);
+        at = tape.at = i / FPS; if (!now && at >= INTRO) now = scene(t.best, t.gens, t.herd);
+        if (!ended && at >= INTRO + RACE) { ended = true; tape.record(); }
         if (at < INTRO + RACE + 1.2) (now ?? before).update(1 / FPS); draw(at);
         const shot = new VideoFrame(this.view, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); encoder.encode(shot, { keyFrame: i % 120 === 0 }); shot.close();
         while (encoder.encodeQueueSize > 6 && !broken && run === this.run) await rest();
         if (performance.now() - pause > 14) { progress(at / TOTAL); await rest(); pause = performance.now(); } // que se vea avanzar y se pueda cancelar
         if (broken || run !== this.run) return null;
       }
-      await encoder.flush(); progress(1); return broken || (h264 && !avcC) || run !== this.run ? null : new Blob([mp4(samples, h264 ? avcC : null, W * K, H * K, FPS)], { type: 'video/mp4' });
+      await encoder.flush(); const audio = await press(tape).catch(() => null); progress(1); return broken || (h264 && !avcC) || run !== this.run ? null : new Blob([mp4(samples, h264 ? avcC : null, W * K, H * K, FPS, audio)], { type: 'video/mp4' });
     } finally { if (encoder.state !== 'closed') encoder.close(); }
   }
   cancel() { this.run++; }
