@@ -1,6 +1,8 @@
 import { Evo } from '../core/evolve';
 import { rig } from '../core/rig';
 import type { Skeleton } from '../core/skeleton';
+import { Pair } from './fast/pair';
+import fast from './fast/pair.wasm?url';
 import { WORLDS, type WorldId } from '../core/worlds';
 
 export interface Start { skeleton: Skeleton; world: WorldId; size: number; seed?: Float32Array }
@@ -20,9 +22,16 @@ function tick() {
 }
 function schedule() { if (!queued) { queued = true; setTimeout(tick, 0); } }
 
+/** Con la física rápida si el navegador puede; si no, con la normal, que da lo mismo más despacio. */
+async function begin(s: Start) {
+  const body = rig(s.skeleton)!, world = WORLDS[s.world];
+  const code = await fetch(fast).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  evo = new Evo(body, world, s.size, Math.random, s.seed, code && await Pair.make(code, body, world)); schedule();
+}
+
 onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
-  if ('start' in m) { evo = new Evo(rig(m.start.skeleton)!, WORLDS[m.start.world], m.start.size, Math.random, m.start.seed); running = true; schedule(); }
+  if ('start' in m) { running = true; begin(m.start); }
   else if ('migrant' in m) { if (evo) evo.migrant = m.migrant; }
   else { running = m.run; if (running) schedule(); }
 };

@@ -6,27 +6,35 @@ export const TRAIN_SECONDS = 10;
 export interface Score { fitness: number; distance: number; fallen: boolean }
 export interface Being extends Score { genes: Float32Array; sigma: number }
 export type Rng = () => number;
+/** Lo que queda de una carrera cuando solo interesa la nota. */
+export interface Run { x: number; posture: number; lean: number; effort: number; frame: number; fallen: boolean }
+/** Corre dos cerebros a la vez; tiene que dar exactamente lo mismo que Sim. */
+export interface Duo { run(a: Float32Array, b: Float32Array, steps: number): [Run, Run] }
 
 /** Genes en pasos de 1/32 dentro de ±4: el cerebro que se entrena es exactamente el que cabe en un enlace. */
 export const quantize = (v: number) => Math.max(-127, Math.min(127, Math.round(v * 32))) / 32 + 0; // +0 evita el -0, que no sobrevive al guardado
 
-export function evaluate(rig: Rig, genes: Float32Array, world: World): Score {
-  const s = new Sim(rig, genes, world), N = TRAIN_SECONDS * 60;
-  while (s.frame < N && !s.fallen) s.step();
-  const distance = s.center()[0];
+const STEPS = TRAIN_SECONDS * 60;
+export function race(rig: Rig, genes: Float32Array, world: World, steps = STEPS): Run {
+  const s = new Sim(rig, genes, world);
+  while (s.frame < steps && !s.fallen) s.step();
+  return { x: s.center()[0], posture: s.posture, lean: s.lean, effort: s.effort, frame: s.frame, fallen: s.fallen };
+}
+export function score(rig: Rig, s: Run): Score {
+  const distance = s.x, time = s.frame / 60;
   if (!Number.isFinite(distance)) return { fitness: -1e6, distance: 0, fallen: true };
   // erguido vale más que a rastras: a la mitad de su altura pierde la mayor parte de los puntos
   const up = rig.flat ? 1 : Math.max(0, Math.min(1, (s.posture / s.frame - 0.45) / 0.45));
   // y del derecho mejor que dando volteretas; sin tope, para que enderezarse un poco siempre compense
   const lean = s.lean / s.frame / 0.6, level = rig.flat ? 1 : 1 / (1 + lean * lean);
   const style = (0.25 + 0.75 * up) * level * (s.fallen ? 0.6 : 1);
-  const jitter = s.effort / rig.J / s.time;
-  return { fitness: (distance > 0 ? distance * style : distance) + 0.12 * s.time - 0.12 * jitter, distance, fallen: s.fallen };
+  const jitter = s.effort / rig.J / time;
+  return { fitness: (distance > 0 ? distance * style : distance) + 0.12 * time - 0.12 * jitter, distance, fallen: s.fallen };
 }
 
 export class Evo {
   gen = 0; pop: Being[]; migrant: Float32Array | null = null;
-  constructor(readonly rig: Rig, readonly world: World, readonly size: number, private rng: Rng = Math.random, seed?: Float32Array) {
+  constructor(readonly rig: Rig, readonly world: World, readonly size: number, private rng: Rng = Math.random, seed?: Float32Array, private duo: Duo | null = null) {
     this.pop = Array.from({ length: size }, (_, i) => this.being(seed && i < size * 0.6 ? this.mutate(seed, i ? 0.12 : 0, 0.3) : this.random()));
   }
   private being(genes: Float32Array, sigma = 0.25): Being { return { genes, sigma, fitness: 0, distance: 0, fallen: false }; }
@@ -50,7 +58,11 @@ export class Evo {
       while (pop.length < size) pop.push(this.being(this.random()));
       this.pop = pop;
     }
-    for (const o of this.pop) Object.assign(o, evaluate(this.rig, o.genes, this.world));
+    const { pop, rig, world, duo } = this;
+    if (duo) for (let i = 0; i < size; i += 2) {
+      const a = pop[i], b = pop[i + 1] ?? a, [ra, rb] = duo.run(a.genes, b.genes, STEPS);
+      Object.assign(a, score(rig, ra)); Object.assign(b, score(rig, rb));
+    } else for (const o of pop) Object.assign(o, score(rig, race(rig, o.genes, world)));
     this.pop.sort((a, b) => b.fitness - a.fitness);
     this.gen++;
     return this.pop[0];
