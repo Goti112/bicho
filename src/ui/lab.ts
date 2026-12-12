@@ -76,7 +76,7 @@ export class Lab {
   }
   /** Le deja sitio al bicho en la parte de pantalla que no tapa el panel. */
   layout() {
-    if (!this.stage) return; const box = this.root.getBoundingClientRect(), side = innerWidth >= 900;
+    if (!this.stage) return; const box = this.root.getBoundingClientRect(), side = box.height > innerHeight * 0.95; // al lado del bicho o debajo, según decida el CSS
     this.stage.inset = this.isOpen ? { right: side ? box.width : 0, bottom: side ? 0 : box.height } : { right: 0, bottom: 0 };
     this.stage.xray = this.isOpen && this.root.querySelector('#xray')!.getAttribute('aria-pressed') === 'true';
   }
@@ -172,7 +172,7 @@ export class Lab {
   private text(t: string, x: number, y: number, size = 13, color = SOFT, align: CanvasTextAlign = 'left', weight = 500) { const g = this.g; g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); }
 
   private drawBrain(w: number, h: number, time: number) {
-    const g = this.g, s = this.stage!.lead!, { IN, J } = s.rig, n = IN + HIDDEN + J, small = w < 520, top = 26, H = h - top - 6, xs = small ? [w * 0.3, w * 0.52, w * 0.7] : [w * 0.27, w * 0.52, w * 0.74];
+    const g = this.g, s = this.stage!.lead!, { IN, J } = s.rig, n = IN + HIDDEN + J, small = w < 520, top = 26, H = h - top - 6, xs = small ? H / IN < 12.5 ? [w * 0.24, w * 0.45, w * 0.64] : [w * 0.3, w * 0.52, w * 0.7] : [w * 0.27, w * 0.52, w * 0.74];
     const at = (u: number): Spot => {
       const o = this.place[u], [l, i, m] = o < IN ? [0, o, IN] : o < IN + HIDDEN ? [1, o - IN, HIDDEN] : [2, o - IN - HIDDEN, J], row = H / m;
       return { x: xs[l], y: top + (i + 0.5) * row, r: l === 1 ? Math.min(11, row * 0.3) : Math.max(2.5, Math.min(7, row / 2 - 5)) };
@@ -267,18 +267,19 @@ export class Lab {
   /** Rayos X sobre el bicho: huesos, músculos, apoyos y centro de masas. */
   overlay(g: CanvasRenderingContext2D, cam: Camera) {
     const st = this.stage, s = st?.lead; if (!this.isOpen || !st?.xray || !s) return; const { rig } = s, b = this.body!, X = (x: number) => (x - cam.x) * cam.scale + cam.ax, Y = (y: number) => (y - cam.y) * cam.scale + cam.ay;
+    const z = Math.max(0.5, Math.min(1, cam.scale / 145)); // en pantallas pequeñas, trazos más finos para no tapar al bicho
     g.save(); g.beginPath(); g.rect(0, 0, innerWidth - st.inset.right, innerHeight - st.inset.bottom); g.clip(); g.lineCap = g.lineJoin = 'round'; g.setLineDash([]);
     for (const c of rig.sk.chains) if (c.closed) { g.strokeStyle = 'rgba(242,255,251,.75)'; g.lineWidth = 2; g.beginPath(); c.ids.forEach(i => g.lineTo(X(s.x[i]), Y(s.y[i]))); g.closePath(); g.stroke(); }
-    b.limbs.forEach((l, i) => { g.strokeStyle = this.color(i); g.lineWidth = 4; g.beginPath(); l.ids.forEach(k => g.lineTo(X(s.x[k]), Y(s.y[k]))); g.stroke(); });
+    b.limbs.forEach((l, i) => { g.strokeStyle = this.color(i); g.lineWidth = 4 * z; g.beginPath(); l.ids.forEach(k => g.lineTo(X(s.x[k]), Y(s.y[k]))); g.stroke(); });
     g.strokeStyle = 'rgba(242,255,251,.55)'; g.lineWidth = 2; g.setLineDash([2, 6]); g.beginPath(); for (const [x, y] of this.trail) g.lineTo(X(x), Y(y)); g.stroke(); g.setLineDash([]);
-    for (let i = 0; i < rig.n; i++) if (this.push[i] > 0.06) { const x = X(s.x[i]), y = Y(s.y[i]) + 3, k = 12 + this.push[i] * 46; g.strokeStyle = g.fillStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - k); g.stroke(); g.beginPath(); g.moveTo(x, y - k - 7); g.lineTo(x - 6, y - k + 2); g.lineTo(x + 6, y - k + 2); g.fill(); }
+    for (let i = 0; i < rig.n; i++) if (this.push[i] > 0.06) { const x = X(s.x[i]), y = Y(s.y[i]) + 3, k = (12 + this.push[i] * 46) * z; g.strokeStyle = g.fillStyle = INK; g.lineWidth = 3 * z; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - k); g.stroke(); g.beginPath(); g.moveTo(x, y - k - 7 * z); g.lineTo(x - 6 * z, y - k + 2 * z); g.lineTo(x + 6 * z, y - k + 2 * z); g.fill(); }
     const focus = this.tab === 'cerebro' ? this.focus : -1, u = focus - rig.IN - HIDDEN, sense = focus - 10;
     for (let j = 0; j < rig.J; j++) {
-      const m = rig.jm[j], x = X(s.x[m]), y = Y(s.y[m]), v = s.output[j], from = Math.atan2(s.y[rig.jb[j]] - s.y[m], s.x[rig.jb[j]] - s.x[m]); g.fillStyle = '#061c26'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill();
-      g.strokeStyle = rgba(v > 0 ? POS : NEG, 1); g.lineWidth = 4; g.beginPath(); g.arc(x, y, 11, from, from + v * 2.4, v < 0); g.stroke(); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill();
-      if (j === u || (sense >= 0 && sense === j && focus < rig.IN)) { g.strokeStyle = '#ffd45e'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 21, 0, 7); g.stroke(); g.font = `600 15px ${FONT}`; g.textAlign = 'center'; g.lineWidth = 5; g.strokeStyle = '#04141be0'; g.strokeText(b.joints[j].name, x, y - 30); g.fillStyle = INK; g.fillText(b.joints[j].name, x, y - 30); }
+      const m = rig.jm[j], x = X(s.x[m]), y = Y(s.y[m]), v = s.output[j], from = Math.atan2(s.y[rig.jb[j]] - s.y[m], s.x[rig.jb[j]] - s.x[m]); g.fillStyle = '#061c26'; g.beginPath(); g.arc(x, y, 6 * z, 0, 7); g.fill();
+      g.strokeStyle = rgba(v > 0 ? POS : NEG, 1); g.lineWidth = 4 * z; g.beginPath(); g.arc(x, y, 11 * z, from, from + v * 2.4, v < 0); g.stroke(); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 3 * z, 0, 7); g.fill();
+      if (j === u || (sense >= 0 && sense === j && focus < rig.IN)) { g.strokeStyle = '#ffd45e'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 21 * z, 0, 7); g.stroke(); g.font = `600 15px ${FONT}`; g.textAlign = 'center'; g.lineWidth = 5; g.strokeStyle = '#04141be0'; g.strokeText(b.joints[j].name, x, y - 30); g.fillStyle = INK; g.fillText(b.joints[j].name, x, y - 30); }
     }
-    const [cx, cy] = s.center(), x = X(cx), y = Y(cy); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.fillStyle = '#061c26'; for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(x, y); g.arc(x, y, 7, a, a + Math.PI / 2); g.fill(); }
+    const [cx, cy] = s.center(), x = X(cx), y = Y(cy); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 9 * z, 0, 7); g.fill(); g.fillStyle = '#061c26'; for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(x, y); g.arc(x, y, 7 * z, a, a + Math.PI / 2); g.fill(); }
     g.restore();
   }
 }
