@@ -1,4 +1,4 @@
-/** Un MP4 mínimo: una pista de vídeo H.264 a ritmo constante, con el índice delante para que se abra al momento. */
+/** Un MP4 mínimo: una pista de vídeo (H.264, o VP9 si no hay ficha avcC) a ritmo constante, con el índice delante para que se abra al momento. */
 export interface Sample { data: Uint8Array; key: boolean }
 const enc = new TextEncoder();
 const join = (parts: Uint8Array[]) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; };
@@ -7,9 +7,11 @@ const u16 = (...v: number[]) => { const b = new Uint8Array(v.length * 2), d = ne
 const box = (type: string, ...parts: Uint8Array[]) => { const body = join(parts); return join([u32(body.length + 8), enc.encode(type), body]); };
 const MATRIX = u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000);
 
-export function mp4(samples: Sample[], avcC: Uint8Array, width: number, height: number, fps: number): Uint8Array<ArrayBuffer> {
+export function mp4(samples: Sample[], avcC: Uint8Array | null, width: number, height: number, fps: number): Uint8Array<ArrayBuffer> {
   const n = samples.length, STEP = 1000, scale = fps * STEP, long = n * STEP, zero = new Uint8Array(6);
-  const avc1 = box('avc1', zero, u16(1), new Uint8Array(16), u16(width, height), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), box('avcC', avcC));
+  // VP9: versión 1, perfil 0, nivel 4.0, 8 bits 4:2:0, color BT.709
+  const card = avcC ? box('avcC', avcC) : box('vpcC', u32(0x1000000), new Uint8Array([0, 40, 0x82, 1, 1, 1, 0, 0]));
+  const avc1 = box(avcC ? 'avc1' : 'vp09', zero, u16(1), new Uint8Array(16), u16(width, height), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), card);
   const keys = samples.flatMap((s, i) => s.key ? [i + 1] : []);
   const ftyp = box('ftyp', enc.encode('isom'), u32(512), enc.encode('isomiso2avc1mp41'));
   const moov = (offset: number) => box('moov',

@@ -8,13 +8,22 @@ import { mp4, type Sample } from './mp4';
 import { Sound } from './sound';
 
 export interface Take { rig: Rig; world: WorldId; skin: Skin; name: string; first: Float32Array; best: Float32Array; herd: Float32Array[]; gens: number }
-const W = 360, H = 640, K = 2, FPS = 60, INTRO = 3, RACE = 10, END = 1.6, TOTAL = INTRO + RACE + END, FONT = '"Fredoka Variable", sans-serif';
-const setup = (codec: string): VideoEncoderConfig => ({ codec, width: W * K, height: H * K, framerate: FPS, bitrate: 5_500_000, latencyMode: 'realtime', avc: { format: 'avc' } }); // sin fotogramas reordenados
+const W = 360, H = 640, K = 2, INTRO = 3, RACE = 10, END = 1.6, TOTAL = INTRO + RACE + END, FONT = '"Fredoka Variable", sans-serif';
+const setup = (codec: string): VideoEncoderConfig => ({ codec, width: W * K, height: H * K, framerate: codec.startsWith('avc1') ? 60 : 30, bitrate: 5_500_000, latencyMode: 'realtime', ...(codec.startsWith('avc1') ? { avc: { format: 'avc' as const } } : {}) }); // sin fotogramas reordenados
+/** Hay navegadores que dicen que saben y luego no: se codifican un par de fotogramas de verdad. */
+async function works(config: VideoEncoderConfig): Promise<boolean> {
+  let made = 0, bad = false; const encoder = new VideoEncoder({ output: () => { made++; }, error: () => { bad = true; } });
+  try {
+    encoder.configure(config); const c = document.createElement('canvas'); c.width = W * K; c.height = H * K; c.getContext('2d')!.fillRect(0, 0, 9, 9);
+    for (let i = 0; i < 2; i++) { const f = new VideoFrame(c, { timestamp: i * 16667 }); encoder.encode(f, { keyFrame: !i }); f.close(); }
+    await encoder.flush(); return !bad && made === 2;
+  } catch { return false; } finally { if (encoder.state !== 'closed') encoder.close(); }
+}
 let known: Promise<VideoEncoderConfig | null> | null = null;
-/** H.264, que es lo que abre cualquier móvil; null si este navegador no sabe hacerlo. */
+/** H.264, que lo abre cualquier móvil; si no se puede, VP9; null si este navegador no sabe hacer ninguno. */
 export const support = () => known ??= (async () => {
   if (typeof VideoEncoder === 'undefined') return null;
-  for (const codec of ['avc1.4D4020', 'avc1.42E020']) try { if ((await VideoEncoder.isConfigSupported(setup(codec))).supported) return setup(codec); } catch { /* el siguiente */ }
+  for (const codec of ['avc1.4D4020', 'avc1.42E020', 'vp09.00.40.08']) if (await works(setup(codec))) return setup(codec);
   return null;
 })();
 
@@ -25,7 +34,8 @@ export class Clip {
 
   /** Devuelve el vídeo, o null si se cancela. */
   async record(t: Take, progress: (part: number) => void): Promise<Blob | null> {
-    const config = await support(), run = ++this.run; if (!config) return null; await document.fonts.load(`650 30px ${FONT}`);
+    const config = await support(), run = ++this.run; if (!config) return null; const FPS = config.framerate!; // VP9 cuesta el doble de codificar: va a 30
+    await document.fonts.load(`650 30px ${FONT}`);
     const r = this.renderer ??= new Renderer(this.gl), g = this.view.getContext('2d')!; r.resize(W, H, K); r.setWorld(t.world);
     const quiet = () => { /* los textos del vídeo son otros */ }, scene = (mind: Float32Array, gens: number, herd: Float32Array[]) => {
       const s = new Stage(t.rig, t.world, { best: { genes: mind }, ready: true, gen: 0, sample: () => herd }, t.skin, { mind, first: t.first, gens, record: 0 }, this.mute, quiet); s.shot = { wide: 3.7, floor: 0.76 }; s.next(); return s;
@@ -39,7 +49,7 @@ export class Clip {
       text(t.name, 62, 30); text(now ? `Generación ${t.gens.toLocaleString('es-ES')}` : 'Recién nacido', 90, 17, '#ffd45e'); text(`${metres(s.x)} m`, 158, 60);
       if (at > INTRO + RACE) text('en 10 segundos', 186, 18);
     };
-    const samples: Sample[] = []; let avcC: Uint8Array | null = null, broken = false;
+    const samples: Sample[] = []; let avcC: Uint8Array | null = null, broken = false; const h264 = config.codec.startsWith('avc1');
     const encoder = new VideoEncoder({ error: () => { broken = true; }, output: (chunk, meta) => {
       const d = meta?.decoderConfig?.description; if (d && !avcC) avcC = ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice() : new Uint8Array(d).slice();
       const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); samples.push({ data, key: chunk.type === 'key' });
@@ -55,7 +65,7 @@ export class Clip {
         if (performance.now() - pause > 14) { progress(at / TOTAL); await rest(); pause = performance.now(); } // que se vea avanzar y se pueda cancelar
         if (broken || run !== this.run) return null;
       }
-      await encoder.flush(); progress(1); return broken || !avcC || run !== this.run ? null : new Blob([mp4(samples, avcC, W * K, H * K, FPS)], { type: 'video/mp4' });
+      await encoder.flush(); progress(1); return broken || (h264 && !avcC) || run !== this.run ? null : new Blob([mp4(samples, h264 ? avcC : null, W * K, H * K, FPS)], { type: 'video/mp4' });
     } finally { if (encoder.state !== 'closed') encoder.close(); }
   }
   cancel() { this.run++; }
