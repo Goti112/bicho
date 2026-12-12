@@ -380,3 +380,5 @@ if (saved.draft) { // puede haber cambios a medias sobre el bicho abierto
 try { const code = localStorage.getItem('bicho:duel'); if (code) duel = decode(code); } catch { /* sin almacenamiento */ }
 fit(); rebuild(); challenged(); requestAnimationFrame(frame);
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); location.reload(); });
+// en local solo si se pide (?sw), para no dejar una copia vieja pegada a ese puerto
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search === '?sw')) void navigator.serviceWorker.register('/sw.js').catch(() => { /* sin copia local, pero se juega igual */ });

@@ -86,6 +86,10 @@ export function sketch(input: Pt[][], edits: Edit[] = []): { skeleton: Skeleton;
     const s = o.slice(Math.max(0, a - 1), b + 2);
     let eps = S * 0.045, r = simplify(s, eps);
     while (r.length > 5) r = simplify(s, eps *= 1.3);
+    if (!loops.length && opens.length === 1 && r.length < 5) { // solo una línea: es una serpiente, y sin vértebras no puede reptar
+      for (let e = S * 0.036; r.length < 5 && e > S * 0.014; e *= 0.8) { const fine = simplify(s, e); if (fine.length <= 7) r = fine; }
+      while (r.length < 6) { let k = 1; for (let i = 2; i < r.length; i++) if (dist(r[i - 1], r[i]) > dist(r[k - 1], r[k])) k = i; r.splice(k, 0, [(r[k - 1][0] + r[k][0]) / 2, (r[k - 1][1] + r[k][1]) / 2]); }
+    }
     if (r.length === 2 && dist(r[0], r[1]) > S * 0.12) r = [r[0], [(r[0][0] + r[1][0]) / 2, (r[0][1] + r[1][1]) / 2], r[1]];
     const ids = r.map(add);
     if (a > 0) tucked.add(ids[0]);

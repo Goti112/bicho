@@ -40,6 +40,12 @@ describe('esqueleto', () => {
     for (let k = 0; k < nodes.length; k++) for (const c of chains) if (c.ids.some(i => reach.has(i))) c.ids.forEach(i => reach.add(i));
     expect(reach.size).toBe(nodes.length);
   });
+  it('una sola línea, recta u ondulada, tiene vértebras de sobra', () => {
+    for (const amp of [0, 5, 15, 40]) for (const waves of [1, 2, 3]) {
+      const s: Pt[] = Array.from({ length: 60 }, (_, i) => [60 + i * 5, 240 + amp * Math.sin(i / 59 * Math.PI * 2 * waves)]), r = make([s]);
+      expect(r.J).toBeGreaterThanOrEqual(3); expect(r.J).toBeLessThanOrEqual(8);
+    }
+  });
   it('dos patas cuyos pies se tocan siguen siendo dos patas', () => {
     const { chains } = sketch([ring(200, 100, 60), line(170, 150, 200, 260), line(230, 150, 203, 260)])!.skeleton, legs = chains.filter(c => !c.closed);
     expect(legs.length).toBe(2); expect(legs[0].ids.some(i => legs[1].ids.includes(i))).toBe(false);
