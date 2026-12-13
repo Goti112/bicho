@@ -78,3 +78,5 @@ h2{margin:0 0 14px;font-size:26px;font-weight:650;line-height:1.1}
 }
 @media(max-width:380px){.dock .tools button{padding:9px 7px;font-size:13.5px}.dock .tools .main{padding-inline:9px}.dock .row{gap:5px}#lab [role=tab]{font-size:13px;padding:8px 5px}#lab header>button{padding:8px 7px;font-size:12.5px}.pick{gap:8px;padding-right:8px}.pick canvas{width:66px;height:48px}.del{padding:8px}#mine,#share,#birth{padding:20px}}
 @media(max-width:640px){#mine ul{grid-template-columns:minmax(0,1fr)}#options{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 124px)}}
+@media(max-width:480px){#lab .close{font-size:0!important;width:40px;flex:none;padding:0!important}#lab .close::before{content:"×";font-size:24px;line-height:1}#lab [role=tab]{padding:8px 5px}}
+@media(max-width:380px){#lab [role=tab]{font-size:12.5px;padding:8px 4px}#lab #xray{padding:8px 6px}}

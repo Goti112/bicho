@@ -1,11 +1,14 @@
 import { anatomy, describeGene, type Anatomy } from '../core/anatomy';
+import type { Kin } from '../core/evolve';
 import { HIDDEN } from '../core/rig';
 import type { Sim } from '../core/sim';
 import type { Skeleton } from '../core/skeleton';
+import { WORLDS } from '../core/worlds';
 import type { Trainer } from '../train/trainer';
 import type { Answer, Ask } from '../train/probe';
 import type { Camera } from '../view/renderer';
 import { metres, type Stage } from '../view/stage';
+import { milestones, Relay } from './family';
 
 // un color fijo por extremidad; orden y tonos validados para daltonismo sobre este fondo
 const LIMBS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'], OTHER = '#8fa5a8';
@@ -14,9 +17,11 @@ const POS: [number, number, number] = [255, 212, 94], NEG: [number, number, numb
 const rgba = (c: number[], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 const signed = (v: number) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2).replace('.', ',');
 const num = (v: number, d = 1) => v.toFixed(d).replace('.', ',');
+const ORIGIN = '#f2fffb', KINDS: Record<Kin['kind'], string> = { azar: ORIGIN, guardado: ORIGIN, cambio: '#ffd45e', cruce: '#ff7fae' };
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
 
-type Tab = 'cerebro' | 'pasos' | 'evolucion';
+type Tab = 'cerebro' | 'pasos' | 'evolucion' | 'familia';
 const SPAN = 300; // 5 s de memoria a 60 pasos por segundo
 interface Spot { x: number; y: number; r: number }
 
@@ -24,6 +29,7 @@ interface Spot { x: number; y: number; r: number }
 export class Lab {
   isOpen = false; tab: Tab = 'cerebro';
   private stage: Stage | null = null; private trainer: Trainer | null = null; private skeleton: Skeleton | null = null; private body: Anatomy | null = null;
+  private relay: Relay | null = null; private kin: Kin | null = null; private knots: { x: number; y: number; k: Kin }[] = []; private rows = { top: 0, height: 1 };
   private era = -1; private plot = { left: 0, right: 1, top: 0, bottom: 0, n: 1 }; private pinned = -1; private hover = -1; private mouse: { x: number; y: number } | null = null; private spots: Spot[] = []; private order: number[] = []; private place = new Int32Array(0); // orden en pantalla: por extremidad
   private feet: Uint8Array[] = []; private muscles: Float32Array[] = []; private speed: number[] = []; private level: number[] = []; private trail: [number, number][] = []; private push: Float32Array = new Float32Array(0);
   private useIn = new Float32Array(0); private useHid = new Float32Array(HIDDEN); private lastX = 0;
@@ -41,9 +47,10 @@ export class Lab {
     root.querySelector<HTMLElement>('#xray')!.onclick = e => { const b = e.currentTarget as HTMLElement, on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); if (this.stage) this.stage.xray = on; };
     const place = (e: PointerEvent) => { const r = this.canvas.getBoundingClientRect(); this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; this.hover = this.near(this.mouse, e.pointerType === 'mouse' ? 14 : 24); this.canvas.style.cursor = this.hover >= 0 ? 'pointer' : ''; };
     this.canvas.onpointermove = place; this.canvas.onpointerleave = () => { this.mouse = null; this.hover = -1; };
-    this.canvas.onpointerdown = e => { place(e); if (this.tab === 'cerebro') this.pinned = this.hover === this.pinned ? -1 : this.hover; else if (this.tab === 'evolucion') this.pickEra(); if (e.pointerType !== 'mouse') this.hover = -1; };
+    this.canvas.onpointerdown = e => { place(e); if (this.tab === 'cerebro') this.pinned = this.hover === this.pinned ? -1 : this.hover; else if (this.tab === 'evolucion') this.pickEra(); else if (this.tab === 'familia') this.pickKin(); if (e.pointerType !== 'mouse') this.hover = -1; };
     this.canvas.onkeydown = e => {
       if (this.tab === 'evolucion' && this.trainer) { const m = this.trainer.champions.length, d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d && m) { e.preventDefault(); this.era = this.era < 0 ? m - 1 : Math.max(0, Math.min(m - 1, this.era + d)); } return; }
+      if (this.tab === 'familia' && this.trainer?.best) { const l = this.trainer.best.line, d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0, i = this.kin ? l.indexOf(this.kin) : -1; if (d && l.length) { e.preventDefault(); this.kin = l[i < 0 ? l.length - 1 : Math.max(0, Math.min(l.length - 1, i + d))]; } return; }
       if (this.tab !== 'cerebro' || !this.stage) return; const n = this.units, d = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
       if (d) { e.preventDefault(); this.pinned = this.order[((this.pinned < 0 ? (d > 0 ? -1 : 0) : this.place[this.pinned]) + d + n) % n]; } else if ((e.key === 'Enter' || e.key === ' ') && this.pinned >= 0) { e.preventDefault(); this.flip(this.pinned); }
     };
@@ -54,7 +61,7 @@ export class Lab {
 
   /** Se llama al empezar a entrenar un bicho o cambiar de mundo. */
   attach(stage: Stage, trainer: Trainer, skeleton: Skeleton) {
-    this.stage = stage; this.trainer = trainer; this.skeleton = skeleton; this.body = anatomy(stage.rig); this.sort(); this.era = this.pinned = this.hover = -1; this.answer = this.askedFor = this.genes = null;
+    this.stage = stage; this.trainer = trainer; this.skeleton = skeleton; this.body = anatomy(stage.rig); this.sort(); this.era = this.pinned = this.hover = -1; this.answer = this.askedFor = this.genes = null; this.relay = this.kin = null;
     this.useIn = new Float32Array(stage.rig.IN); this.useHid.fill(0); this.push = new Float32Array(stage.rig.n); this.flash = new Float32Array(stage.rig.genes); this.clear();
     stage.onTick = s => { if (this.isOpen) this.listen(s); }; stage.onRound = () => { this.clear(); this.ask(); }; this.layout();
   }
@@ -104,6 +111,11 @@ export class Lab {
     const m = this.mouse, p = this.plot, all = this.trainer?.champions; if (!m || !all?.length || m.x < p.left - 8 || m.x > p.right + 8 || m.y > p.bottom + 8) return;
     const g = (m.x - p.left) / (p.right - p.left) * p.n + 1; let i = 0; while (i + 1 < all.length && all[i + 1].gen <= g) i++; this.era = i === this.era ? -1 : i;
   }
+  private pickKin() {
+    const m = this.mouse; if (!m) return; let best: Kin | null = null, d = 26; for (const o of this.knots) { const q = Math.hypot(o.x - m.x, o.y - m.y); if (q < d) { d = q; best = o.k; } }
+    if (m.y >= this.rows.top) best = this.relay?.runners[Math.floor((m.y - this.rows.top) / this.rows.height)]?.kin ?? null;
+    this.kin = best === this.kin ? null : best;
+  }
   private flip(u: number) {
     const s = this.stage!; if (u < 0) return; const mute = s.trial?.mute ? s.trial.mute.slice() : new Uint8Array(this.units); mute[u] ^= 1; s.experiment(mute.some(v => v) ? mute : null);
   }
@@ -136,6 +148,19 @@ export class Lab {
       const n = Math.max(1, this.speed.length), mean = (a: number[]) => a.reduce((p, q) => p + q, 0) / n, legs = this.body!.limbs.map((l, i) => l.leg ? i : -1).filter(i => i >= 0);
       let steps = 0, air = 0; this.feet.forEach((f, k) => { if (!f.some(v => v)) air++; for (const i of legs) if (k && f[i] && !this.feet[k - 1][i]) steps++; });
       title = `${num(Math.max(0, mean(this.speed)))} m/s`; text = `${num(steps / n * 60)} pasos por segundo · ${Math.round(air / n * 100)} % del tiempo sin apoyar ninguna punta · ${Math.round(mean(this.level.map(Math.abs)) * 57.3)}° de inclinación media`;
+    } else if (this.tab === 'familia') {
+      const l = this.trainer!.best?.line ?? [], k = this.kin, i = k ? l.indexOf(k) : -1, past = s.trial?.era ? s.trial : null;
+      if (k && i >= 0) {
+        const up = l[i - 1], gain = up ? k.distance - up.distance : 0, how = gain > 0.05 ? `Corre ${metres(gain)} m más que su antepasado.` : gain < -0.05 ? `Corre ${metres(-gain)} m menos: no todos los pasos son hacia delante.` : 'Corre casi lo mismo.';
+        title = `Generación ${s.base + k.gen}: ${metres(k.distance)} m`;
+        text = k.kind === 'azar' ? 'Nació con un cerebro al azar. De aquí viene toda la familia.' : k.kind === 'guardado' ? 'Llegó sabiendo lo que aprendió otro día.' : k.kind === 'cruce' ? `Mezcla de dos: uno hacía ${metres(up?.distance ?? 0)} m y el otro ${metres(k.mate ?? 0)}. ${how}` : `Nació con ${plural(k.changed, 'gen cambiado', 'genes cambiados')}. ${how}`;
+        if (past?.genes !== k.genes) actions.push(['Verlo correr', () => s.rewind(k.genes, s.base + k.gen)]);
+      } else {
+        const n = (q: Kin['kind']) => l.filter(a => a.kind === q).length, hops = l.filter((a, j) => j && a.group !== l[j - 1].group).length;
+        title = plural(l.length, 'generación de familia', 'generaciones de familia').replace(/^1 .*/, 'El primero de su familia'); const parts = [[n('cambio'), 'mutación', 'mutaciones'], [n('cruce'), 'cruce', 'cruces'], [hops, 'mudanza de grupo', 'mudanzas de grupo']].filter(q => q[0]).map(q => plural(...q as [number, string, string]));
+        text = `${parts.length ? `${parts.join(', ').replace(/, ([^,]*)$/, ' y $1')} hasta el de ahora. ` : ''}Toca a un antepasado para conocerlo.`;
+      }
+      if (past) actions.push(['Volver al de ahora', () => s.experiment(null)]);
     } else {
       const t = this.trainer!, first = s.first, best = t.best?.genes; let same = 0; if (first && best) for (let k = 0; k < best.length; k++) if (best[k] === first[k]) same++;
       const past = s.trial?.era ? s.trial : null, c = t.champions[this.era];
@@ -166,7 +191,7 @@ export class Lab {
     const view = `${this.tab} ${this.focus} ${W} ${H}`; this.skip = !this.skip && this.tab === 'cerebro' && view === this.shown; if (this.skip) return; this.shown = view;
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     this.g.setTransform(d, 0, 0, d, 0, 0); this.g.clearRect(0, 0, w, h); this.g.textBaseline = 'middle';
-    if (this.tab === 'cerebro') this.drawBrain(w, h, time); else if (this.tab === 'pasos') this.drawSteps(w, h); else this.drawEvolution(w, h, dt);
+    if (this.tab === 'cerebro') this.drawBrain(w, h, time); else if (this.tab === 'pasos') this.drawSteps(w, h); else if (this.tab === 'familia') this.drawFamily(w, h, dt); else this.drawEvolution(w, h, dt);
     this.write();
   }
   private text(t: string, x: number, y: number, size = 13, color = SOFT, align: CanvasTextAlign = 'left', weight = 500) { const g = this.g; g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); }
@@ -258,6 +283,40 @@ export class Lab {
     else if (m.x > left && m.x < right && m.y > top && m.y < bottom) {
       const q = Math.min(hist.length - 1, Math.max(0, Math.floor((m.x - left) / (right - left) * N))), all = (cloud[q] ?? []).slice().sort((a, b) => a - b); if (hist.length) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(X(q), top, 1, bottom - top); this.tip([`Generación ${this.stage!.base + q + 1}`, `Va ganando: ${metres(hist[q])} m`, ...(all.length ? [`Intento típico: ${num(all[all.length >> 1])} m`] : [])], m.x, m.y, w, h); }
     }
+  }
+  private drawFamily(w: number, h: number, dt: number) {
+    const g = this.g, s = this.stage!, t = this.trainer!, line = t.best?.line ?? [], small = w < 520, left = small ? 54 : 74, right = w - 12, top = 28; if (!line.length) return;
+    let lx = 0; for (const [c, name] of [[ORIGIN, 'Origen'], [KINDS.cambio, 'Mutación'], [KINDS.cruce, 'Cruce de dos']]) { g.fillStyle = c; g.beginPath(); g.arc(lx + 5, 10, 4.5, 0, 7); g.fill(); this.text(name, lx + 15, 10, small ? 12 : 13); lx += g.measureText(name).width + 34; }
+    // el mapa: un carril por grupo, y la línea que lleva hasta el de ahora saltando de uno a otro
+    const groups = Math.max(1, t.groups), lane = Math.min(26, h * 0.4 / groups), step = Math.min(46, (right - left - 44) / Math.max(1, line.length - 1)), Y = (i: number) => top + (i + 0.5) * lane, end = top + groups * lane;
+    for (let i = 0; i < groups; i++) { g.fillStyle = GRID; g.fillRect(left, Y(i), right - left, 1); if (lane >= 13 || i % 2 === 0) this.text(small ? `Gr. ${i + 1}` : `Grupo ${i + 1}`, left - 8, Y(i), 12, SOFT, 'right'); }
+    // a la misma distancia unos de otros: casi todos nacen al principio y por fechas saldrían amontonados
+    this.knots = line.map((k, i) => ({ x: left + 12 + i * step, y: Y(k.group), k }));
+    g.lineCap = g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,212,94,.6)'; g.lineWidth = 2.5; g.beginPath();
+    this.knots.forEach((p, i) => { const q = this.knots[i - 1]; if (!q) g.moveTo(p.x, p.y); else { const m = (p.x + q.x) / 2; g.bezierCurveTo(m, q.y, m, p.y, p.x, p.y); } }); const tip = this.knots[this.knots.length - 1]; g.stroke();
+    g.setLineDash([2, 5]); g.beginPath(); g.moveTo(tip.x, tip.y); g.lineTo(right, tip.y); g.stroke(); g.setLineDash([]);
+    this.knots.forEach((p, i) => {
+      const gain = i ? Math.max(0, p.k.distance - line[i - 1].distance) : 1, r = Math.max(1.6, Math.min(lane * 0.42, step * 0.46, 2.6 + Math.sqrt(gain) * 2.6)), c = KINDS[p.k.kind];
+      if (p.k.kind === 'cruce') { g.strokeStyle = c; g.lineWidth = 1.5; g.beginPath(); g.moveTo(p.x - r - 7, p.y - lane * 0.46); g.quadraticCurveTo(p.x - 1, p.y - lane * 0.46, p.x, p.y); g.stroke(); }
+      g.fillStyle = '#061c26'; g.beginPath(); g.arc(p.x, p.y, r + 1.5, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+      if (p.k === this.kin) { g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x, p.y, r + 5, 0, 7); g.stroke(); }
+    });
+    let free = -1e9; this.knots.forEach((p, i) => { if (p.x - free < (i ? 34 : 0) || (i && i < line.length - 1 && tip.x - p.x < 34)) return; free = p.x + (i ? 0 : 30); this.text(i ? `${s.base + p.k.gen}` : `gen. ${s.base + p.k.gen}`, p.x, end + 10, 12, SOFT, 'center'); });
+    // la carrera: los mismos diez segundos, vistos en antepasados cada vez mejores
+    const y0 = end + 24, count = Math.max(2, Math.min(5, Math.floor((h - y0) / 44))), run = this.relay ??= new Relay(s.rig, WORLDS[s.world]);
+    if (!run.runners.length || run.update(dt)) run.start(milestones(line, count).map(i => line[i]));
+    const rig = s.rig, H = Math.min(92, (h - y0) / run.runners.length), far = Math.max(3, ...run.runners.map(r => r.kin.distance)), a = left + 26, S = (right - 58 - a) / far; this.rows = { top: y0, height: H };
+    let wide = 0; for (let i = 0; i < rig.n; i++) wide = Math.max(wide, Math.abs(rig.x[i])); const K = Math.min(H * 0.66 / rig.height, 84 / Math.max(0.3, wide * 2)), world = WORLDS[s.world];
+    run.runners.forEach(({ kin, sim }, i) => {
+      const base = y0 + (i + 1) * H - 8, [cx] = sim.center(), px = a + Math.max(-0.4, cx) * S, on = kin === this.kin;
+      if (on) { g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.roundRect(0, base + 6 - H, w, H - 2, 8); g.fill(); }
+      g.fillStyle = 'rgba(120,230,220,.4)'; g.fillRect(left, base, right - left, 1.5); g.fillStyle = 'rgba(255,212,94,.3)'; if (cx > 0) g.fillRect(a, base, px - a, 3);
+      this.text('gen.', left - 8, base - 22, 11, SOFT, 'right'); this.text(`${s.base + kin.gen}`, left - 8, base - 8, 14, INK, 'right', 600); this.text(`${metres(cx)} m`, right, base - 12, small ? 13 : 15, sim.fallen ? '#ff9fb2' : INK, 'right', 600);
+      // el terreno se estira en llano: cada punto, a su altura sobre el suelo que tiene debajo
+      const at = (n: number) => [px + (sim.x[n] - cx) * K, base - (world.ground(sim.x[n]) - sim.y[n]) * K] as const, trace = (ids: ArrayLike<number>) => { g.beginPath(); for (let q = 0; q < ids.length; q++) g.lineTo(...at(ids[q])); };
+      for (const c of rig.sk.chains) if (c.closed) { trace(c.ids); g.closePath(); g.fillStyle = 'rgba(120,230,220,.22)'; g.fill(); g.strokeStyle = INK; g.lineWidth = 1.5; g.stroke(); }
+      this.body!.limbs.forEach((l, q) => { trace(l.ids); g.strokeStyle = this.color(q); g.lineWidth = 2.5; g.stroke(); });
+    });
   }
   private tip(lines: string[], x: number, y: number, w: number, h: number) {
     const g = this.g; g.font = `600 13px ${FONT}`; const W = Math.max(...lines.map(l => g.measureText(l).width)) + 22, H = lines.length * 18 + 14, X = x + 14 + W > w ? Math.max(2, x - W - 14) : x + 14, Y = Math.max(2, Math.min(h - H - 2, y - H / 2));

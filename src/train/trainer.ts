@@ -1,6 +1,7 @@
+import type { Kin } from '../core/evolve';
 import type { Report, Start, ToWorker } from './worker';
 
-export interface Champion { genes: Float32Array; fitness: number; distance: number; gen: number }
+export interface Champion { genes: Float32Array; fitness: number; distance: number; gen: number; id: number; /** De quién viene, del primero a él mismo. */ line: Kin[] }
 
 const STUCK = 70, REST = 220; // avisar de que no mejora; dejar de gastar batería
 
@@ -13,8 +14,11 @@ export class Trainer {
   readonly champions: Champion[] = [];
   asleep = false; private step = -1e9; private lastGain = 0; private wanted = true;
   private workers: Worker[] = []; private last: (Report | undefined)[] = [];
+  /** Familias de los que han ido de visita a otro grupo: sus descendientes empiezan ahí. */
+  private readonly visits = new Map<number, Kin[]>(); private made = 0;
+  get groups() { return this.workers.length; }
 
-  constructor(start: Omit<Start, 'size'>, pastTries = 0) {
+  constructor(start: Omit<Start, 'size' | 'group'>, pastTries = 0) {
     this.tries = pastTries;
     const cores = navigator.hardwareConcurrency || 4, touch = matchMedia('(pointer: coarse)').matches;
     const count = Math.max(1, Math.min(touch ? 3 : 8, cores - 2));
@@ -22,7 +26,7 @@ export class Trainer {
       const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e: MessageEvent<Report>) => this.receive(i, e.data);
       this.workers.push(w);
-      this.send(w, { start: { ...start, size: touch ? 32 : 48 } });
+      this.send(w, { start: { ...start, group: i, size: touch ? 32 : 48 } });
     }
   }
   private send(w: Worker, m: ToWorker) { w.postMessage(m); }
@@ -33,13 +37,13 @@ export class Trainer {
     if (!this.workers.length) return; // ya se paró: resultado de un entrenamiento anterior
     this.last[i] = r; this.tries += r.size; this.gen = Math.max(this.gen, r.gen);
     if (!this.best || r.fitness > this.best.fitness) {
-      this.best = { genes: r.genes, fitness: r.fitness, distance: r.distance, gen: this.gen };
+      this.best = { genes: r.genes, fitness: r.fitness, distance: r.distance, gen: this.gen, id: ++this.made, line: r.family ? [...this.visits.get(r.family.from) ?? [], ...r.family.line] : [] };
       if (this.champions.at(-1)?.gen === this.gen) this.champions.pop();
       this.champions.push(this.best);
     }
     if (this.best.fitness > this.step + 0.1 + 0.04 * Math.abs(this.step)) { this.step = this.best.fitness; this.lastGain = this.gen; }
     if (this.idle >= REST && !this.asleep) { this.asleep = true; this.apply(); }
-    if (r.gen % 12 === 0 && this.best.genes !== r.genes) this.send(this.workers[i], { migrant: this.best.genes });
+    if (r.gen % 12 === 0 && this.best.genes !== r.genes) { this.visits.set(this.best.id, this.best.line); this.send(this.workers[i], { migrant: this.best.genes, from: this.best.id }); }
     if (r.distances) { const g = this.cloud[r.gen - 1] ??= []; for (let k = i % 4; k < r.distances.length && g.length < 60; k += 4) g.push(r.distances[k]); }
     if (this.history.length < this.gen) this.history.push(this.best.distance); else this.history[this.history.length - 1] = this.best.distance;
   }
