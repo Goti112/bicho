@@ -94,3 +94,13 @@ it('quedarse quieto de pie no puntúa más que avanzar y caerse', async () => {
   const still = score(body, { ...run, x: 0, posture: 600, frame: 600, fallen: false }), tries = score(body, { ...run, x: 2, posture: 150, frame: 150, fallen: true });
   expect(tries.fitness).toBeGreaterThan(still.fitness + 0.5);
 });
+
+describe('dibujos con muchas piezas', () => {
+  const seg = (a: Pt, b: Pt): Pt[] => Array.from({ length: 8 }, (_, k) => [a[0] + (b[0] - a[0]) * k / 7, a[1] + (b[1] - a[1]) * k / 7]);
+  const bug = (legs: number) => [Array.from({ length: 30 }, (_, k): Pt => [300 + 150 * Math.cos(k / 29 * 6.28), 100 + 40 * Math.sin(k / 29 * 6.28)]), ...Array.from({ length: legs }, (_, i) => { const x = 160 + i * 280 / Math.max(1, legs - 1); return seg([x, 115], [x, 230]); })];
+  it.each([16, 20, 25])('un ciempiés de %i patas cabe y conserva todos los pies', legs => {
+    const s = sketch(bug(legs))!, r = rig(s.skeleton)!; expect(s.simple).toBe(true); expect(r.n).toBeLessThanOrEqual(40); expect(r.J).toBeGreaterThanOrEqual(Math.min(legs, 12));
+    expect(s.skeleton.nodes.filter(p => Math.abs(p[1]) < 0.01).length).toBe(legs); expect(new Set(s.skeleton.nodes.map(p => p.join())).size).toBe(r.n);
+  });
+  it('con pocas piezas no se simplifica nada', () => { for (const e of Object.values(EXAMPLES)) expect(sketch(e)!.simple).toBe(false); expect(sketch(bug(6))!.simple).toBe(false); });
+});

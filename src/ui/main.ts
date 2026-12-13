@@ -3,7 +3,7 @@ import './style.css';
 import { EXAMPLES } from '../core/examples';
 import { decode, encode, race } from '../core/link';
 import { rig, type Rig } from '../core/rig';
-import { sketch, type Edit, type Pt, type Skeleton, type SketchView } from '../core/skeleton';
+import { sketch, type Edit, type Pt, type Sketch } from '../core/skeleton';
 import { WORLDS, type WorldId } from '../core/worlds';
 import { Trainer } from '../train/trainer';
 import { SKINS, type SkinId } from '../view/palettes';
@@ -27,7 +27,7 @@ try { renderer = new Renderer(canvas); } catch (e) { $('broken').hidden = false;
 
 // ───────── dibujo ─────────
 let strokes: Pt[][] = [], edits: Edit[] = [], current: Pt[] | null = null, grabbed = -1, tweaking = false;
-let made: { skeleton: Skeleton; view: SketchView } | null = null, body: Rig | null = null;
+let made: Sketch | null = null, body: Rig | null = null;
 type Duel = NonNullable<ReturnType<typeof decode>>;
 let duel: Duel | null = null; // el reto que se está jugando
 let open: Creature | null = null, all: Creature[] = [], touched = false; // el bicho abierto, todos los guardados y si se ha tocado el dibujo desde que se abrió
@@ -48,7 +48,7 @@ function rebuild() {
     : !body ? (made ? 'Ponle alguna pata, que así no va a ninguna parte.' : strokes.length > 9 ? 'Demasiadas piezas. Deshaz alguna.' : 'Hazlo un poco más grande.')
     : open && !known ? `Cuerpo nuevo: aprenderá de cero. ${open.name} se queda guardado.`
     : tweaking ? (known ? 'Arrastra los puntos. No olvidará lo que sabe.' : 'Arrastra los puntos para colocar huesos y rodillas.')
-    : known ? 'Muévele las articulaciones o ponle más patas.' : `${body.J} músculos listos. Puedes seguir dibujando.`;
+    : known ? 'Muévele las articulaciones o ponle más patas.' : made?.simple ? `${body.J} músculos listos. Con tantas piezas, las patas van sin rodilla.` : `${body.J} músculos listos. Puedes seguir dibujando.`;
 }
 function setTweak(on: boolean) { tweaking = on; document.body.classList.toggle('tweak', on); button('tweak').setAttribute('aria-pressed', String(on)); }
 const nodePx = (i: number): Pt => { const { skeleton: s, view: v } = made!; return [s.nodes[i][0] * v.scale + v.ox, s.nodes[i][1] * v.scale + v.oy]; };

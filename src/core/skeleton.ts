@@ -51,8 +51,15 @@ function inside(p: Pt, poly: Pt[]): boolean {
   return c;
 }
 
-export function sketch(input: Pt[][], edits: Edit[] = []): { skeleton: Skeleton; view: SketchView } | null {
-  const strokes = input.filter(s => s.length > 1).slice(0, 16);
+/** `simple`: había demasiadas piezas y las patas van sin rodilla. */
+export interface Sketch { skeleton: Skeleton; view: SketchView; simple: boolean }
+export function sketch(input: Pt[][], edits: Edit[] = []): Sketch | null {
+  for (const level of [0, 1, 2]) { const s = attempt(input, edits, level); if (s !== 'many') return s; }
+  return null;
+}
+/** level 1: las líneas se quedan en un solo hueso; level 2: además, las que nacen cerca comparten cadera. */
+function attempt(input: Pt[][], edits: Edit[], level: number): Sketch | 'many' | null {
+  const strokes = input.filter(s => s.length > 1).slice(0, 30), snap = level > 1 ? 0.11 : 0.05;
   const all = strokes.flat();
   if (!all.length) return null;
   const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
@@ -91,6 +98,7 @@ export function sketch(input: Pt[][], edits: Edit[] = []): { skeleton: Skeleton;
       while (r.length < 6) { let k = 1; for (let i = 2; i < r.length; i++) if (dist(r[i - 1], r[i]) > dist(r[k - 1], r[k])) k = i; r.splice(k, 0, [(r[k - 1][0] + r[k][0]) / 2, (r[k - 1][1] + r[k][1]) / 2]); }
     }
     if (r.length === 2 && dist(r[0], r[1]) > S * 0.12) r = [r[0], [(r[0][0] + r[1][0]) / 2, (r[0][1] + r[1][1]) / 2], r[1]];
+    if (level && (loops.length || opens.length > 1)) r = [r[0], r[r.length - 1]];
     const ids = r.map(add);
     if (a > 0) tucked.add(ids[0]);
     if (b < o.length - 1) tucked.add(ids[ids.length - 1]);
@@ -120,7 +128,7 @@ export function sketch(input: Pt[][], edits: Edit[] = []): { skeleton: Skeleton;
       if (chains.some(k => k !== c && k.ids.includes(id))) { rooted = true; continue; } // ya se pegó otra línea aquí
       const best = target(c, last);
       if (!best || (rooted && !best.k.closed)) continue;
-      let to = dist(best.q, P[best.u]) < S * 0.05 ? best.u : dist(best.q, P[best.v]) < S * 0.05 ? best.v : -1;
+      let to = dist(best.q, P[best.u]) < S * snap ? best.u : dist(best.q, P[best.v]) < S * snap ? best.v : -1;
       if (to === other || to === id) continue;
       if (to < 0) { to = add(best.q); best.k.ids.splice(best.i + 1, 0, to); }
       swap(id, to); rooted = true;
@@ -141,7 +149,8 @@ export function sketch(input: Pt[][], edits: Edit[] = []): { skeleton: Skeleton;
   }
 
   const used = [...new Set(chains.flatMap(c => c.ids))];
-  if (used.length > MAX_NODES || used.length < 3) return null;
+  if (used.length > MAX_NODES) return 'many';
+  if (used.length < 3) return null;
   const at = new Map(used.map((u, i) => [u, i]));
   const raw = used.map(u => P[u]), px: Pt[] = raw.map(p => [p[0], p[1]]);
   for (const e of edits) {
@@ -157,5 +166,5 @@ export function sketch(input: Pt[][], edits: Edit[] = []): { skeleton: Skeleton;
     nodes: px.map(p => [mm((p[0] - ox) / scale), mm((p[1] - oy) / scale)]),
     chains: chains.map(c => ({ closed: c.closed, ids: c.ids.map(i => at.get(i)!).filter((v, i, a) => i === 0 || v !== a[i - 1]) })).filter(c => c.ids.length > 1),
   };
-  return { skeleton, view: { scale, ox, oy, raw } };
+  return { skeleton, view: { scale, ox, oy, raw }, simple: level > 0 };
 }
