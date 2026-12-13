@@ -1,9 +1,10 @@
+import type { Kin } from '../core/evolve';
 import type { Edit, Pt, Skeleton } from '../core/skeleton';
 import { WORLDS, type WorldId } from '../core/worlds';
 import { SKINS, type SkinId } from '../view/palettes';
 
 /** Lo que un bicho recuerda de un mundo. */
-export interface Memory { mind: Float32Array; first: Float32Array; record: number; gens: number; tries: number; reach?: number } // record: lo que se ha visto correr; reach: lo que hace ya el mejor cerebro
+export interface Memory { mind: Float32Array; first: Float32Array; record: number; gens: number; tries: number; reach?: number; family?: Kin[] } // record: lo que se ha visto correr; reach: lo que hace ya el mejor cerebro; family: sus antepasados, con la generación contada desde el principio
 export type Memories = Partial<Record<WorldId, Memory>>;
 export interface Drawing { size: [number, number]; strokes: Pt[][]; edits: Edit[] }
 /** Un cuerpo concreto y lo que se aprendió con él. */
@@ -21,27 +22,36 @@ export function kinship(a: Skeleton, b: Skeleton): Kinship {
 /** Cambia el cuerpo conservando lo aprendido; el de antes queda guardado para comparar o volver. */
 export function tweak(c: Creature, next: Drawing & { skeleton: Skeleton }) {
   c.before = { size: c.size, strokes: c.strokes, edits: c.edits, skeleton: c.skeleton, memories: c.memories };
-  c.memories = Object.fromEntries(Object.entries(c.memories).map(([w, m]) => [w, { ...m, record: 0, reach: 0 }])); // los récords eran del otro cuerpo
+  c.memories = Object.fromEntries(Object.entries(c.memories).map(([w, m]) => [w, { ...m, record: 0, reach: 0, family: undefined }])); // los récords eran del otro cuerpo
   Object.assign(c, structuredClone({ size: next.size, strokes: next.strokes, edits: next.edits, skeleton: next.skeleton }));
 }
 export const mark = (m?: Memory) => Math.max(m?.record ?? 0, m?.reach ?? 0);
 export function revert(c: Creature) { if (c.before) { Object.assign(c, c.before); c.before = null; } }
 
 // ───────── guardado ─────────
-const KEY = 'bicho:2', OLD = 'bicho:1', LIMIT = 40;
+const KEY = 'bicho:2', OLD = 'bicho:1', LIMIT = 40, FAMILIES = 12; // las familias ocupan: solo las de los últimos bichos
 // los genes son enteros de 8 bits en pasos de 1/32
-const pack = (g: Float32Array) => btoa(String.fromCharCode(...Uint8Array.from(g, v => Math.round(v * 32) + 128)));
+const packed = new WeakMap<Float32Array, string>(); // se guarda cada pocos segundos y casi nada cambia
+const pack = (g: Float32Array) => { let s = packed.get(g); if (!s) packed.set(g, s = btoa(String.fromCharCode(...Uint8Array.from(g, v => Math.round(v * 32) + 128)))); return s; };
 const unpack = (s: string) => Float32Array.from(atob(s), c => (c.charCodeAt(0) - 128) / 32);
 type Raw = Record<string, any>;
-const packAll = (m: Memories) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { ...v, mind: pack(v.mind), first: pack(v.first) }]));
-const unpackAll = (m: Raw): Memories => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => k in WORLDS).map(([k, v]) => [k, { ...v, mind: unpack(v.mind), first: unpack(v.first) }]));
+const packKin = (k: Kin) => ({ ...k, genes: pack(k.genes) });
+function unpackKin(raw: unknown, size: number): Kin[] | undefined {
+  try { const f = (raw as Raw[]).map(k => ({ ...k, genes: unpack(k.genes) }) as Kin); return f.length && f.every(k => k.genes.length === size && Number.isFinite(k.gen) && Number.isFinite(k.distance) && k.group >= 0) ? f : undefined; } catch { return undefined; } // sin familia, pero con bicho
+}
+const packAll = (m: Memories, kin: boolean) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { ...v, mind: pack(v.mind), first: pack(v.first), family: kin ? v.family?.map(packKin) : undefined }]));
+const unpackAll = (m: Raw): Memories => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => k in WORLDS).map(([k, v]) => { const mind = unpack(v.mind), family = unpackKin(v.family, mind.length), { family: _, ...rest } = v; return [k, { ...rest, mind, first: unpack(v.first), ...(family && { family }) }]; }));
 const round = (s: Pt[][]) => s.map(l => l.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]));
-const packVersion = <T extends Version>(v: T) => ({ ...v, strokes: round(v.strokes), memories: packAll(v.memories) });
+const packVersion = <T extends Version>(v: T, kin: boolean) => ({ ...v, strokes: round(v.strokes), memories: packAll(v.memories, kin) });
 
 /** Devuelve false si el navegador no deja guardar (sin sitio o en privado). */
 export function store(s: Saved): boolean {
-  const list = [...s.list].sort((a, b) => b.touched - a.touched).slice(0, LIMIT).map(c => ({ ...packVersion(c), before: c.before && packVersion(c.before) }));
-  try { localStorage.setItem(KEY, JSON.stringify({ ...s, draft: s.draft && { ...s.draft, strokes: round(s.draft.strokes) }, list })); return true; } catch { return false; }
+  const recent = [...s.list].sort((a, b) => b.touched - a.touched).slice(0, LIMIT);
+  for (const families of [FAMILIES, 1, 0]) try { // si no caben, antes se pierden las familias que los bichos
+    const list = recent.map((c, i) => ({ ...packVersion(c, i < families), before: c.before && packVersion(c.before, i < families) }));
+    localStorage.setItem(KEY, JSON.stringify({ ...s, draft: s.draft && { ...s.draft, strokes: round(s.draft.strokes) }, list })); return true;
+  } catch { /* no cabe: con menos */ }
+  return false;
 }
 function revive(c: Raw): Creature | null {
   try {

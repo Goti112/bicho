@@ -17,8 +17,13 @@ export class Trainer {
   /** Familias de los que han ido de visita a otro grupo: sus descendientes empiezan ahí. */
   private readonly visits = new Map<number, Kin[]>(); private made = 0;
   get groups() { return this.workers.length; }
+  private trace(f: Report['family']): Kin[] {
+    if (!f) return []; const line = [...this.visits.get(f.from) ?? [], ...f.line], [root, ...rest] = line;
+    if (root?.kind !== 'guardado' || !this.past.length || f.from >= 0) return line; // la de un visitante ya está enlazada
+    return [...this.past, ...(root.changed ? [{ ...root, kind: 'cambio' as const }] : []), ...rest];
+  }
 
-  constructor(start: Omit<Start, 'size' | 'group'>, pastTries = 0) {
+  constructor(start: Omit<Start, 'size' | 'group'>, pastTries = 0, private readonly past: Kin[] = []) {
     this.tries = pastTries;
     const cores = navigator.hardwareConcurrency || 4, touch = matchMedia('(pointer: coarse)').matches;
     const count = Math.max(1, Math.min(touch ? 3 : 8, cores - 2));
@@ -37,7 +42,7 @@ export class Trainer {
     if (!this.workers.length) return; // ya se paró: resultado de un entrenamiento anterior
     this.last[i] = r; this.tries += r.size; this.gen = Math.max(this.gen, r.gen);
     if (!this.best || r.fitness > this.best.fitness) {
-      this.best = { genes: r.genes, fitness: r.fitness, distance: r.distance, gen: this.gen, id: ++this.made, line: r.family ? [...this.visits.get(r.family.from) ?? [], ...r.family.line] : [] };
+      this.best = { genes: r.genes, fitness: r.fitness, distance: r.distance, gen: this.gen, id: ++this.made, line: this.trace(r.family) };
       if (this.champions.at(-1)?.gen === this.gen) this.champions.pop();
       this.champions.push(this.best);
     }

@@ -53,3 +53,16 @@ describe('guardar', () => {
     const r = restore(); expect(r.list[0].name).toBe('Croqueta'); expect(r.open).toBe(r.list[0].id); expect(r.list[0].memories.luna!.record).toBe(12.5);
   });
 });
+
+describe('guardar la familia', () => {
+  const kin = (c: Creature) => c.memories.luna!.family = [1, 2].map(i => ({ gen: i, group: i, kind: 'cambio' as const, changed: 4, mate: null, distance: i * 3, genes: c.memories.luna!.mind }));
+  it('vuelve igual, y si está estropeada se pierde ella y no el bicho', () => {
+    const c = creature(); kin(c); store({ open: 'a', draft: null, list: [c] }); expect(restore().list[0].memories).toEqual(c.memories);
+    box.set('bicho:2', box.get('bicho:2')!.replace('"family":[{', '"family":[{"genes":"@@"},{')); const r = restore().list[0]; expect(r.memories.luna!.mind).toEqual(c.memories.luna!.mind); expect(r.memories.luna!.family).toBeUndefined();
+  });
+  it('al retocar el cuerpo empieza una nueva, y al volver se recupera', () => { const c = creature(), f = kin(c); tweak(c, moved()); expect(c.memories.luna!.family).toBeUndefined(); revert(c); expect(c.memories.luna!.family).toEqual(f); });
+  it('si no caben, se guardan los bichos sin ellas', () => {
+    const c = creature(); kin(c); const set = localStorage.setItem; localStorage.setItem = (k: string, v: string) => { if (v.includes('"family"')) throw new Error('lleno'); set(k, v); };
+    try { expect(store({ open: 'a', draft: null, list: [c] })).toBe(true); expect(restore().list[0].memories.luna!.record).toBe(12.5); } finally { localStorage.setItem = set; }
+  });
+});

@@ -10,6 +10,16 @@ export function milestones(line: Kin[], count: number): number[] {
   out.add(last); return [...out].sort((a, b) => a - b);
 }
 
+/** Para guardar: como mucho `max`, quitando los que apenas cambiaron la marca. El primero y el último se quedan siempre. */
+export function thin(line: Kin[], max = 60): Kin[] {
+  const out = line.map(k => ({ ...k }));
+  while (out.length > max) {
+    let at = 1, least = Infinity; for (let i = 1; i < out.length - 1; i++) { const d = Math.abs(out[i].distance - out[i - 1].distance); if (d < least) { least = d; at = i; } }
+    out[at + 1].gap = (out[at + 1].gap ?? 0) + 1 + (out[at].gap ?? 0); out.splice(at, 1);
+  }
+  return out;
+}
+
 /** Carrera en directo entre antepasados del mismo cuerpo. Cada uno corre exactamente lo que corrió al entrenar. */
 export class Relay {
   runners: { kin: Kin; sim: Sim }[] = []; private owed = 0; private wait = 0;

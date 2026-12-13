@@ -17,6 +17,7 @@ import { Lab } from './lab';
 import { fillList } from './list';
 import { drawBrain, drawGraph } from './panels';
 import { Sound } from './sound';
+import { thin } from './family';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
@@ -165,7 +166,7 @@ let soundOff = false; try { soundOff = localStorage.getItem('bicho:mute') === '1
 const sound = new Sound(soundOff);
 function save() { store({ open: open?.id ?? null, draft: { size: [innerWidth, innerHeight], strokes, edits, skin }, list: all }); }
 function remember() {
-  if (open && stage?.first && trainer?.best) { open.memories[stage.world] = { mind: trainer.best.genes, first: stage.first, record: stage.mark, gens: base + trainer.gen, tries: trainer.tries, reach: trainer.best.distance }; open.touched = Date.now(); }
+  if (open && stage?.first && trainer?.best) { open.memories[stage.world] = { mind: trainer.best.genes, first: stage.first, record: stage.mark, gens: base + trainer.gen, tries: trainer.tries, reach: trainer.best.distance, family: thin(trainer.best.line).map(k => ({ ...k, gen: k.gen + base })) }; open.touched = Date.now(); }
   save();
 }
 let kept: Stage['options'] | undefined; // clones, fantasma y cámara lenta se mantienen entre carreras
@@ -180,7 +181,7 @@ function enter(world: WorldId) {
   const options = stage?.options ?? kept, previous = open.world; leave(); open.world = world;
   const known = open.memories[world], seed = known?.mind ?? open.memories[previous]?.mind; base = known?.gens ?? 0;
   const old = open.before, oldMind = old?.memories[world]?.mind, oldRig = old && rig(old.skeleton);
-  trainer = new Trainer({ skeleton: made.skeleton, world, seed }, known?.tries);
+  trainer = new Trainer({ skeleton: made.skeleton, world, seed }, known?.tries, known?.family?.map(k => ({ ...k, gen: k.gen - base })));
   stage = new Stage(body, world, trainer, SKINS[skin], { mind: seed, first: known?.first, gens: base, record: known?.record ?? 0, rival: oldMind && oldRig ? { rig: oldRig, genes: oldMind } : undefined }, sound, say);
   if (options) stage.options = options;
   if (duel?.world === world) stage.foe = foeOf(duel, skin);

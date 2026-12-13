@@ -153,12 +153,12 @@ export class Lab {
       if (k && i >= 0) {
         const up = l[i - 1], gain = up ? k.distance - up.distance : 0, how = gain > 0.05 ? `Corre ${metres(gain)} m más que su antepasado.` : gain < -0.05 ? `Corre ${metres(-gain)} m menos: no todos los pasos son hacia delante.` : 'Corre casi lo mismo.';
         title = `Generación ${s.base + k.gen}: ${metres(k.distance)} m`;
-        text = k.kind === 'azar' ? 'Nació con un cerebro al azar. De aquí viene toda la familia.' : k.kind === 'guardado' ? 'Llegó sabiendo lo que aprendió otro día.' : k.kind === 'cruce' ? `Mezcla de dos: uno hacía ${metres(up?.distance ?? 0)} m y el otro ${metres(k.mate ?? 0)}. ${how}` : `Nació con ${plural(k.changed, 'gen cambiado', 'genes cambiados')}. ${how}`;
+        text = k.kind === 'azar' ? 'Nació con un cerebro al azar. De aquí viene toda la familia.' : k.kind === 'guardado' ? 'Llegó sabiendo lo que aprendió otro día.' : k.gap ? `${how.replace('su antepasado', 'el anterior del mapa')} Entre los dos hubo ${k.gap} más.` : k.kind === 'cruce' ? `Mezcla de dos: uno hacía ${metres(up?.distance ?? 0)} m y el otro ${metres(k.mate ?? 0)}. ${how}` : `Nació con ${plural(k.changed, 'gen cambiado', 'genes cambiados')}. ${how}`;
         if (past?.genes !== k.genes) actions.push(['Verlo correr', () => s.rewind(k.genes, s.base + k.gen)]);
       } else {
         const n = (q: Kin['kind']) => l.filter(a => a.kind === q).length, hops = l.filter((a, j) => j && a.group !== l[j - 1].group).length;
-        title = plural(l.length, 'generación de familia', 'generaciones de familia').replace(/^1 .*/, 'El primero de su familia'); const parts = [[n('cambio'), 'mutación', 'mutaciones'], [n('cruce'), 'cruce', 'cruces'], [hops, 'mudanza de grupo', 'mudanzas de grupo']].filter(q => q[0]).map(q => plural(...q as [number, string, string]));
-        text = `${parts.length ? `${parts.join(', ').replace(/, ([^,]*)$/, ' y $1')} hasta el de ahora. ` : ''}Toca a un antepasado para conocerlo.`;
+        const lost = l.reduce((a, b) => a + (b.gap ?? 0), 0); title = plural(l.length + lost, 'generación de familia', 'generaciones de familia').replace(/^1 .*/, 'El primero de su familia'); const parts = [[n('cambio'), 'mutación', 'mutaciones'], [n('cruce'), 'cruce', 'cruces'], [hops, 'mudanza de grupo', 'mudanzas de grupo']].filter(q => q[0]).map(q => plural(...q as [number, string, string]));
+        text = lost ? `Aquí están los ${l.length} que más cambiaron la marca. Toca a uno para conocerlo.` : `${parts.length ? `${parts.join(', ').replace(/, ([^,]*)$/, ' y $1')} hasta el de ahora. ` : ''}Toca a un antepasado para conocerlo.`;
       }
       if (past) actions.push(['Volver al de ahora', () => s.experiment(null)]);
     } else {
@@ -288,7 +288,7 @@ export class Lab {
     const g = this.g, s = this.stage!, t = this.trainer!, line = t.best?.line ?? [], small = w < 520, left = small ? 54 : 74, right = w - 12, top = 28; if (!line.length) return;
     let lx = 0; for (const [c, name] of [[ORIGIN, 'Origen'], [KINDS.cambio, 'Mutación'], [KINDS.cruce, 'Cruce de dos']]) { g.fillStyle = c; g.beginPath(); g.arc(lx + 5, 10, 4.5, 0, 7); g.fill(); this.text(name, lx + 15, 10, small ? 12 : 13); lx += g.measureText(name).width + 34; }
     // el mapa: un carril por grupo, y la línea que lleva hasta el de ahora saltando de uno a otro
-    const groups = Math.max(1, t.groups), lane = Math.min(26, h * 0.4 / groups), step = Math.min(46, (right - left - 44) / Math.max(1, line.length - 1)), Y = (i: number) => top + (i + 0.5) * lane, end = top + groups * lane;
+    const groups = Math.max(1, t.groups, ...line.map(k => k.group + 1)), lane = Math.min(26, h * 0.4 / groups), step = Math.min(46, (right - left - 44) / Math.max(1, line.length - 1)), Y = (i: number) => top + (i + 0.5) * lane, end = top + groups * lane;
     for (let i = 0; i < groups; i++) { g.fillStyle = GRID; g.fillRect(left, Y(i), right - left, 1); if (lane >= 13 || i % 2 === 0) this.text(small ? `Gr. ${i + 1}` : `Grupo ${i + 1}`, left - 8, Y(i), 12, SOFT, 'right'); }
     // a la misma distancia unos de otros: casi todos nacen al principio y por fechas saldrían amontonados
     this.knots = line.map((k, i) => ({ x: left + 12 + i * step, y: Y(k.group), k }));
