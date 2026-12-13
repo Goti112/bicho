@@ -13,8 +13,8 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='6' width='26' height='19' rx='9.5' fill='%231fb8a6'/><circle cx='12' cy='14' r='5' fill='white'/><circle cx='21' cy='14' r='5' fill='white'/><circle cx='13' cy='14' r='2.5'/><circle cx='22' cy='14' r='2.5'/></svg>">
 </head>
 <body data-screen="draw">
-<canvas id="gl"></canvas>
-<canvas id="over"></canvas>
+<canvas id="gl" role="img" aria-label="Lienzo para dibujar"></canvas>
+<canvas id="over" aria-hidden="true"></canvas>
 
 <section id="draw" class="screen">
   <header><h1 id="title">Dibuja un bicho</h1><p id="hint" role="status"></p></header>
@@ -27,7 +27,7 @@
   </div>
 </section>
 
-<dialog id="birth">
+<dialog id="birth" aria-label="Antes de nacer">
   <form method="dialog">
     <label for="name">¿Cómo se llama?</label>
     <div class="name"><input id="name" maxlength="18" autocomplete="off" spellcheck="false"><button type="button" id="dice">Otro nombre</button></div>
@@ -38,7 +38,7 @@
 
 <section id="train" class="screen">
   <div id="stats"><p id="who"></p><p id="meters"></p><p id="gen"></p><canvas id="graph" aria-hidden="true"></canvas></div>
-  <button id="brain" aria-label="Abrir el laboratorio"><canvas aria-hidden="true"></canvas><span>Ver por dentro</span></button>
+  <button id="brain"><canvas aria-hidden="true"></canvas><span>Ver por dentro</span></button>
   <p id="shout" role="status"></p>
   <div class="dock">
     <div id="card" role="status" hidden><p></p><div class="row"></div></div>

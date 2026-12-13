@@ -383,3 +383,16 @@ fit(); rebuild(); challenged(); requestAnimationFrame(frame);
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); location.reload(); });
 // en local solo si se pide (?sw), para no dejar una copia vieja pegada a ese puerto
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search === '?sw')) void navigator.serviceWorker.register('/sw.js').catch(() => { /* sin copia local, pero se juega igual */ });
+
+// ───────── teclado y lectores de pantalla ─────────
+let keyed = false; // si se está usando el teclado: solo entonces se mueve el foco
+addEventListener('keydown', () => { keyed = true; }, true); addEventListener('pointerdown', () => { keyed = false; }, true);
+const seen = (e: Element | null) => !!e && e !== document.body && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !(e as HTMLButtonElement).disabled;
+const FIRST: Record<string, string[]> = { draw: ['#alive', '#undo', '#examples button'], train: ['#brain', '#retouch'], watch: ['#card button'], derby: ['#derby-again'] };
+/** Al cambiar de pantalla, lo que tenía el foco desaparece: pasa a la acción principal de la nueva. */
+new MutationObserver(() => requestAnimationFrame(() => {
+  const screen = document.body.dataset.screen!, name = $('who').textContent;
+  $('gl').setAttribute('aria-label', screen === 'draw' ? 'Lienzo para dibujar con el ratón o el dedo. Debajo hay bichos ya hechos.' : screen === 'derby' ? 'Carrera entre tus bichos' : `${name} ${screen === 'watch' ? 'corriendo' : `aprendiendo a andar en ${PLACE[stage?.world ?? 'llano']}`}`);
+  if (!keyed || document.querySelector('dialog[open]') || seen(document.activeElement)) return;
+  FIRST[screen]?.flatMap(q => [...document.querySelectorAll<HTMLElement>(q)]).find(seen)?.focus();
+})).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-screen', 'hidden', 'open'] });
