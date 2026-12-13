@@ -88,3 +88,9 @@ describe('física', () => {
   });
   it('la carrera es idéntica siempre', () => { expect(fingerprint()).toBe(fingerprint()); expect(fingerprint()).toMatchInlineSnapshot(`"8d5daadc-c236b9d2-158a058e-f13e9ad1"`); });
 });
+
+it('quedarse quieto de pie no puntúa más que avanzar y caerse', async () => {
+  const { score } = await import('../src/core/evolve'), body = rig(sketch(EXAMPLES.Perro)!.skeleton)!, run = { posture: 0, lean: 0, effort: 0 };
+  const still = score(body, { ...run, x: 0, posture: 600, frame: 600, fallen: false }), tries = score(body, { ...run, x: 2, posture: 150, frame: 150, fallen: true });
+  expect(tries.fitness).toBeGreaterThan(still.fitness + 0.5);
+});

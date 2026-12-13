@@ -29,7 +29,9 @@ export function score(rig: Rig, s: Run): Score {
   const lean = s.lean / s.frame / 0.6, level = rig.flat ? 1 : 1 / (1 + lean * lean);
   const style = (0.25 + 0.75 * up) * level * (s.fallen ? 0.6 : 1);
   const jitter = s.effort / rig.J / time;
-  return { fitness: (distance > 0 ? distance * style : distance) + 0.12 * time - 0.12 * jitter, distance, fallen: s.fallen };
+  // aguantar sin caerse suma, pero solo si avanza: si no, los de una pata aprenden a quedarse quietos
+  const alive = 0.12 * time * Math.max(0, Math.min(1, distance / 3));
+  return { fitness: (distance > 0 ? distance * style : distance) + alive - 0.12 * jitter, distance, fallen: s.fallen };
 }
 
 export class Evo {
