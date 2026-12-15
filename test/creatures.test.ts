@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { EXAMPLES } from '../src/core/examples';
 import { rig } from '../src/core/rig';
 import { sketch, type Edit } from '../src/core/skeleton';
-import { kinship, restore, revert, store, tweak, type Creature } from '../src/ui/creatures';
+import { kinship, merge, restore, revert, store, tweak, type Creature } from '../src/ui/creatures';
 import { rand, randomGenes } from './util';
 
 const box = new Map<string, string>();
@@ -65,4 +65,19 @@ describe('guardar la familia', () => {
     const c = creature(); kin(c); const set = localStorage.setItem; localStorage.setItem = (k: string, v: string) => { if (v.includes('"family"')) throw new Error('lleno'); set(k, v); };
     try { expect(store({ open: 'a', draft: null, list: [c] })).toBe(true); expect(restore().list[0].memories.luna!.record).toBe(12.5); } finally { localStorage.setItem = set; }
   });
+});
+
+describe('dos pestañas a la vez', () => {
+  const named = (id: string, touched = 5) => ({ ...creature(), id, name: id, touched }), save = (list: Creature[]) => store({ open: null, draft: null, list }), ids = (l: Creature[]) => l.map(c => c.id).sort();
+  /** Lo que haría la otra pestaña, sin que esta se entere. */
+  const other = (change: (l: any[]) => any[]) => { const now = JSON.parse(box.get('bicho:2')!); now.list = change(now.list); box.set('bicho:2', JSON.stringify(now)); };
+  const raw = (id: string, touched: number) => (l: any[]) => [...l.filter(c => c.id !== id), { ...l[0], id, name: 'de la otra', touched }];
+  it('no se pisan los bichos nuevos', () => { const a = named('a'); save([a]); other(raw('b', 9)); const c = named('c'); expect(ids(merge([a, c], c))).toEqual(['a', 'b', 'c']); });
+  it('lo que borra la otra se va, y lo que borro yo no vuelve', () => {
+    const a = named('a'), b = named('b'), c = named('c'); save([a, b, c]); other(l => raw('d', 9)(l.filter(x => x.id !== 'b'))); expect(ids(merge([a, b], null))).toEqual(['a', 'd']);
+  });
+  it('del mismo bicho se queda el más reciente, salvo si lo tengo abierto', () => {
+    const a = named('a'); save([a]); other(raw('a', 50)); expect(merge([a], null)[0].name).toBe('de la otra'); save([a]); other(raw('a', 50)); expect(merge([a], a)[0]).toBe(a);
+  });
+  it('sin cambios de fuera no hace nada', () => { const l = [named('a')]; save(l); expect(merge(l, null)).toBe(l); });
 });

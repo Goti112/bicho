@@ -44,12 +44,26 @@ const unpackAll = (m: Raw): Memories => Object.fromEntries(Object.entries(m ?? {
 const round = (s: Pt[][]) => s.map(l => l.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]));
 const packVersion = <T extends Version>(v: T, kin: boolean) => ({ ...v, strokes: round(v.strokes), memories: packAll(v.memories, kin) });
 
+// Puede haber varias pestañas abiertas: lo último que esta leyó o escribió, y los bichos que había
+let last: string | null = null, known = new Set<string>();
+/** Junta la lista de esta pestaña con lo que haya guardado otra. El bicho abierto aquí manda en el mundo en el que está. */
+export function merge(mine: Creature[], open: Creature | null): Creature[] {
+  try { if (localStorage.getItem(KEY) === last) return mine; } catch { return mine; }
+  const before = known, there = new Map(restore().list.map(c => [c.id, c]));
+  const kept = mine.filter(c => c === open || there.has(c.id) || !before.has(c.id)).map(c => { // si estaba guardado y ya no está, lo borró la otra
+    const o = there.get(c.id); if (!o || o.touched <= c.touched) return c; if (c !== open) return o;
+    if (kinship(o.skeleton, c.skeleton) === 'same') c.memories = { ...c.memories, ...o.memories, ...(c.memories[c.world] && { [c.world]: c.memories[c.world] }) }; return c;
+  });
+  const have = new Set(mine.map(c => c.id)); return [...kept, ...[...there.values()].filter(c => !have.has(c.id) && !before.has(c.id))]; // si lo conocía y no lo tengo, lo he borrado yo
+}
+
 /** Devuelve false si el navegador no deja guardar (sin sitio o en privado). */
 export function store(s: Saved): boolean {
   const recent = [...s.list].sort((a, b) => b.touched - a.touched).slice(0, LIMIT);
   for (const families of [FAMILIES, 1, 0]) try { // si no caben, antes se pierden las familias que los bichos
     const list = recent.map((c, i) => ({ ...packVersion(c, i < families), before: c.before && packVersion(c.before, i < families) }));
-    localStorage.setItem(KEY, JSON.stringify({ ...s, draft: s.draft && { ...s.draft, strokes: round(s.draft.strokes) }, list })); return true;
+    const text = JSON.stringify({ ...s, draft: s.draft && { ...s.draft, strokes: round(s.draft.strokes) }, list }); localStorage.setItem(KEY, text);
+    last = text; known = new Set(recent.map(c => c.id)); return true;
   } catch { /* no cabe: con menos */ }
   return false;
 }
@@ -62,8 +76,8 @@ function revive(c: Raw): Creature | null {
 export function restore(): Saved {
   const empty: Saved = { open: null, draft: null, list: [] };
   try {
-    const now = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (now) return { open: now.open ?? null, draft: Array.isArray(now.draft?.strokes) ? now.draft : null, list: (now.list ?? []).map(revive).filter(Boolean) };
+    last = localStorage.getItem(KEY); known = new Set(); const now = JSON.parse(last ?? 'null');
+    if (now) { const list: Creature[] = (now.list ?? []).map(revive).filter(Boolean); known = new Set(list.map(c => c.id)); return { open: now.open ?? null, draft: Array.isArray(now.draft?.strokes) ? now.draft : null, list }; }
     const old = JSON.parse(localStorage.getItem(OLD) ?? 'null'); // versión de un solo bicho
     if (!Array.isArray(old?.strokes)) return empty;
     const draft: Draft = { size: old.size, strokes: old.strokes, edits: old.edits ?? [], skin: old.skin in SKINS ? old.skin : 'menta' };

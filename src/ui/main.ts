@@ -9,7 +9,7 @@ import { Trainer } from '../train/trainer';
 import { SKINS, type SkinId } from '../view/palettes';
 import { Renderer } from '../view/renderer';
 import { metres, versus, Stage, type Foe } from '../view/stage';
-import { kinship, mark, restore, revert, store, tweak, type Creature, type Kinship } from './creatures';
+import { kinship, merge, mark, restore, revert, store, tweak, type Creature, type Kinship } from './creatures';
 import { drawLabels } from '../view/labels';
 import { Derby, type Entrant } from '../view/derby';
 import { Clip, support } from './clip';
@@ -164,7 +164,7 @@ button('mine-close').onclick = () => mine.close(); button('another').onclick = (
 let trainer: Trainer | null = null, stage: Stage | null = null, shoutTimer = 0;
 let soundOff = false; try { soundOff = localStorage.getItem('bicho:mute') === '1'; } catch { /* sin almacenamiento */ }
 const sound = new Sound(soundOff);
-function save() { store({ open: open?.id ?? null, draft: { size: [innerWidth, innerHeight], strokes, edits, skin }, list: all }); }
+function save() { all = merge(all, open); store({ open: open?.id ?? null, draft: { size: [innerWidth, innerHeight], strokes, edits, skin }, list: all }); }
 function remember() {
   if (open && stage?.first && trainer?.best) { open.memories[stage.world] = { mind: trainer.best.genes, first: stage.first, record: stage.mark, gens: base + trainer.gen, tries: trainer.tries, reach: trainer.best.distance, family: thin(trainer.best.line).map(k => ({ ...k, gen: k.gen + base })) }; open.touched = Date.now(); }
   save();
