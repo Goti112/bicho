@@ -28,3 +28,9 @@ describe('enlace', () => {
   }, 30000);
   it('limpia el nombre', () => { const r = make(); r.name = 'a\u0000b\u202Ec<b>'; expect(decode(encode(r))!.name).toBe('abc<b>'); });
 });
+
+it('un bicho con muchísimas patas también cabe en un enlace', () => {
+  const line = (x: number): [number, number][] => Array.from({ length: 8 }, (_, k) => [x, 115 + k * 16]), body = Array.from({ length: 30 }, (_, k): [number, number] => [300 + 150 * Math.cos(k / 29 * 6.28), 100 + 40 * Math.sin(k / 29 * 6.28)]);
+  const { skeleton } = sketch([body, ...Array.from({ length: 25 }, (_, i) => line(160 + i * 11.6))])!, r = rig(skeleton)!, genes = randomGenes(r, rand(3)); expect(skeleton.chains.length).toBeGreaterThan(24);
+  const d = decode(encode({ skeleton, genes, world: 'luna', name: 'Peine', skin: 0, gens: 3 }))!; expect(d).not.toBeNull(); expect(d.skeleton).toEqual(skeleton); expect(d.genes).toEqual(genes);
+});

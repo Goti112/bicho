@@ -6,7 +6,7 @@ import { WORLDS, type WorldId } from './worlds';
 /** Un bicho con su cerebro, listo para correr en otro ordenador. */
 export interface Runner { skeleton: Skeleton; genes: Float32Array; world: WorldId; name: string; skin: number; gens: number }
 export const NAME_MAX = 18;
-const VERSION = 1, ORDER: WorldId[] = ['llano', 'montana', 'hielo', 'luna'], REACH = 2.5, MAX_IDS = 160;
+const VERSION = 1, ORDER: WorldId[] = ['llano', 'montana', 'hielo', 'luna'], REACH = 2.5, MAX_IDS = 160, MAX_CHAINS = 60;
 
 /** Metros en 10 segundos. Sale lo mismo en cualquier navegador. */
 export function race(r: Pick<Runner, 'skeleton' | 'genes' | 'world'>): number {
@@ -35,7 +35,7 @@ export function decode(code: string): (Runner & { mark: number }) | null {
     const raw = Uint8Array.from({ length: u8() }, u8), name = [...new TextDecoder().decode(raw).replace(/[\p{C}\u2028\u2029]/gu, '')].slice(0, NAME_MAX).join('').trim() || 'Sin nombre';
     const n = u8(); bad(n < 3 || n > MAX_NODES);
     const nodes = Array.from({ length: n }, (): Pt => [(u16() - 32768) / 500, (u16() - 32768) / 500]); bad(nodes.flat().some(v => Math.abs(v) > REACH));
-    let ids = 0; const m = u8(); bad(!m || m > 24);
+    let ids = 0; const m = u8(); bad(!m || m > MAX_CHAINS);
     const chains = Array.from({ length: m }, (): Chain => { const closed = u8() === 1, len = u8(); ids += len; bad(len < (closed ? 3 : 2) || ids > MAX_IDS); return { closed, ids: Array.from({ length: len }, u8) }; });
     const used = new Set(chains.flatMap(c => c.ids)); bad(used.size !== n || [...used].some(i => i >= n));
     const skeleton = { nodes, chains }, body = rig(skeleton); bad(!body || u16() !== body.genes);
