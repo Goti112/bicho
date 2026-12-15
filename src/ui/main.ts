@@ -164,7 +164,11 @@ button('mine-close').onclick = () => mine.close(); button('another').onclick = (
 let trainer: Trainer | null = null, stage: Stage | null = null, shoutTimer = 0;
 let soundOff = false; try { soundOff = localStorage.getItem('bicho:mute') === '1'; } catch { /* sin almacenamiento */ }
 const sound = new Sound(soundOff);
-function save() { all = merge(all, open); store({ open: open?.id ?? null, draft: { size: [innerWidth, innerHeight], strokes, edits, skin }, list: all }); }
+let warned = false;
+function save() {
+  all = merge(all, open); const ok = store({ open: open?.id ?? null, draft: { size: [innerWidth, innerHeight], strokes, edits, skin }, list: all });
+  if (!ok && !warned && trainer) { warned = true; say('Este navegador no deja guardar. Si cierras la pestaña, se pierde.', 6000); }
+}
 function remember() {
   if (open && stage?.first && trainer?.best) { open.memories[stage.world] = { mind: trainer.best.genes, first: stage.first, record: stage.mark, gens: base + trainer.gen, tries: trainer.tries, reach: trainer.best.distance, family: thin(trainer.best.line).map(k => ({ ...k, gen: k.gen + base })) }; open.touched = Date.now(); }
   save();
@@ -380,7 +384,14 @@ if (saved.draft) { // puede haber cambios a medias sobre el bicho abierto
 }
 try { const code = localStorage.getItem('bicho:duel'); if (code) duel = decode(code); } catch { /* sin almacenamiento */ }
 fit(); rebuild(); challenged(); requestAnimationFrame(frame);
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); location.reload(); });
+// en segundo plano, el sistema puede quitarle la gráfica a la página: se recarga y se sigue por donde iba
+const RESUME = 'bicho:resume';
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); const again = performance.now() < 8000; remember(); // si se pierde nada más cargar, recargar sería un bucle
+  if (again) { trainer?.stop(); $('broken').textContent = 'La tarjeta gráfica no responde. Cierra otras pestañas y vuelve a cargar la página.'; $('broken').hidden = false; return; }
+  try { if (document.body.dataset.screen === 'train') sessionStorage.setItem(RESUME, '1'); } catch { /* sin almacenamiento */ } location.reload();
+});
+try { if (sessionStorage.getItem(RESUME)) { sessionStorage.removeItem(RESUME); if (open && Object.keys(open.memories).length) play(open); } } catch { /* sin almacenamiento */ }
 // en local solo si se pide (?sw), para no dejar una copia vieja pegada a ese puerto
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search === '?sw')) void navigator.serviceWorker.register('/sw.js').catch(() => { /* sin copia local, pero se juega igual */ });
 

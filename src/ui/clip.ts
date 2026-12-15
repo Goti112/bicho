@@ -49,13 +49,14 @@ async function press(tape: Tape): Promise<Audio | null> {
 
 /** Vídeo vertical: cómo empezó y cómo corre ahora. Se hace aquí mismo, fotograma a fotograma: sale fluido aunque el equipo sea lento. */
 export class Clip {
-  private readonly gl = document.createElement('canvas'); private renderer: Renderer | null = null; private run = 0;
+  private gl = document.createElement('canvas'); private renderer: Renderer | null = null; private run = 0;
   constructor(private readonly view: HTMLCanvasElement) { view.width = W * K; view.height = H * K; }
 
   /** Devuelve el vídeo, o null si se cancela. */
   async record(t: Take, progress: (part: number) => void): Promise<Blob | null> {
     const config = await support(), run = ++this.run; if (!config) return null; const FPS = config.framerate!; // VP9 cuesta el doble de codificar: va a 30
     await document.fonts.load(`650 30px ${FONT}`); const tape = new Tape(TOTAL); tape.muted = true;
+    if (this.renderer && this.gl.getContext('webgl2')?.isContextLost()) { this.gl = document.createElement('canvas'); this.renderer = null; }
     const r = this.renderer ??= new Renderer(this.gl), g = this.view.getContext('2d')!; r.resize(W, H, K); r.setWorld(t.world);
     const quiet = () => { /* los textos del vídeo son otros */ }, scene = (mind: Float32Array, gens: number, herd: Float32Array[]) => {
       const s = new Stage(t.rig, t.world, { best: { genes: mind }, ready: true, gen: 0, sample: () => herd }, t.skin, { mind, first: t.first, gens, record: 0 }, tape, quiet); s.shot = { wide: 3.7, floor: 0.76 }; s.next(); return s;
