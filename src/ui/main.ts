@@ -146,7 +146,7 @@ dialog.onclose = () => {
 // ───────── mis bichos ─────────
 const lab = new Lab($('lab'), on => document.body.classList.toggle('lab', on));
 button('brain').onclick = () => lab.open();
-function toDraw() { lab.close(); leave(); renderer.fade = 0; renderer.setWorld('llano'); $('shout').classList.remove('on'); document.body.dataset.screen = 'draw'; }
+function toDraw() { $('options').hidePopover?.(); lab.close(); leave(); renderer.fade = 0; renderer.setWorld('llano'); $('shout').classList.remove('on'); document.body.dataset.screen = 'draw'; }
 function blank() { toDraw(); open = null; strokes = []; edits = []; nameBox.value = ''; touched = false; setTweak(false); setSkin(fresh()); rebuild(); save(); }
 /** El color menos visto entre los guardados, para que cada bicho nazca distinto. */
 function fresh(): SkinId { const uses = (id: SkinId) => all.filter(c => c.skin === id).length + (duel && skinOf(duel) === id ? 50 : 0); return (Object.keys(SKINS) as SkinId[]).reduce((a, b) => uses(b) < uses(a) ? b : a); }
@@ -399,6 +399,13 @@ canvas.addEventListener('webglcontextlost', e => {
 try { if (sessionStorage.getItem(RESUME)) { sessionStorage.removeItem(RESUME); if (open) play(open); } } catch { /* sin almacenamiento */ }
 // en local solo si se pide (?sw), para no dejar una copia vieja pegada a ese puerto
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search === '?sw')) void navigator.serviceWorker.register('/sw.js').catch(() => { /* sin copia local, pero se juega igual */ });
+
+// sin menús emergentes propios (iOS 16 y anteriores): se abre y se cierra a mano
+if (!Reflect.has(HTMLElement.prototype, 'popover')) {
+  const menu = $('options'), more = button('more'), show = (on: boolean) => { menu.classList.toggle('open', on); menu.hidden = !on; }; show(false);
+  document.addEventListener('click', e => { const t = e.target as Node; if (more.contains(t)) show(menu.hidden !== false); else if (!menu.contains(t)) show(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
+}
 
 // ───────── teclado y lectores de pantalla ─────────
 let keyed = false; // si se está usando el teclado: solo entonces se mueve el foco

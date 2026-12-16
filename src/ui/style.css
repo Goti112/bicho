@@ -29,6 +29,7 @@ h1{font-size:clamp(34px,6vw,64px);font-weight:650;letter-spacing:-.015em;line-he
 #skins :checked+i{transform:scale(1.2);outline:3px solid var(--ink);outline-offset:3px}#skins :focus-visible+i{outline:3px solid var(--go);outline-offset:3px}
 #options{position:fixed;inset:auto 0 calc(max(18px,env(safe-area-inset-bottom)) + 124px);margin:0 auto;border:0;border-radius:24px;padding:12px;background:#08303cf2;color:inherit;grid-template-columns:1fr 1fr;gap:10px;box-shadow:0 20px 60px #0009}
 #options:popover-open{display:grid}
+#options.open{display:grid;z-index:5}#options[hidden]{display:none}
 dialog{border:0;border-radius:28px;background:#08303c;color:inherit;padding:26px;width:min(480px,calc(100vw - 28px));box-shadow:0 30px 80px #000a}
 dialog::backdrop{background:#02101899}
 dialog[open]{animation:pop .22s cubic-bezier(.2,1.4,.5,1)}@keyframes pop{from{transform:scale(.92);opacity:0}}
