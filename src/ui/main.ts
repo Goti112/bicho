@@ -213,6 +213,7 @@ function card() {
     text = `${d.name} te reta en ${PLACE[d.world]}: ${metres(d.mark)} m en 10 segundos.`;
     actions.push(['Ahora no', () => { endDuel(); if (open) { toDraw(); load(open); } else blank(); }]); if (all.length) actions.push(['Elegir uno mío', showMine]); actions.push(['Dibujar un rival', () => { sound.wake(); keepDuel(); blank(); }]);
   } else if (!open) return;
+  else if (trainer.broken) { text = 'Hay que volver a cargar la página para seguir entrenando.'; actions.push(['Volver a cargar', () => { remember(); try { sessionStorage.setItem(RESUME, '1'); } catch { /* sin almacenamiento */ } location.reload(); }]); }
   else if (stage.foe && duel) {
     const n = duel.name, d = stage.foeDelta, best = stage.foeBest; up = best > 0;
     text = up ? `¡Has ganado a ${n} por ${metres(best)} m!` : d === null ? `Contra ${n}: ${metres(duel.mark)} m.` : `Te faltan ${metres(-best)} m para ganar a ${n}.${trainer.stuck ? ' Ya casi no mejora: prueba a retocarle las patas.' : ''}`;
@@ -226,7 +227,7 @@ function card() {
   else if (trainer.stuck) text = 'Ya casi no mejora. Prueba a retocarle las patas.';
   const key = text + actions.map(a => a[0]); if (key === shown) return; shown = key;
   const el = $('card'), p = el.querySelector('p')!; el.hidden = !text; p.textContent = text; p.className = up ? 'up' : '';
-  el.querySelector('div')!.replaceChildren(...actions.map(([label, run]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; b.className = label === 'Dibujar un rival' || label === 'Devolver el reto' ? 'main' : ''; return b; }));
+  el.querySelector('div')!.replaceChildren(...actions.map(([label, run]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; b.className = label === 'Dibujar un rival' || label === 'Volver a cargar' || label === 'Devolver el reto' ? 'main' : ''; return b; }));
 }
 
 // ───────── retos ─────────
@@ -391,7 +392,7 @@ canvas.addEventListener('webglcontextlost', e => {
   if (again) { trainer?.stop(); $('broken').textContent = 'La tarjeta gráfica no responde. Cierra otras pestañas y vuelve a cargar la página.'; $('broken').hidden = false; return; }
   try { if (document.body.dataset.screen === 'train') sessionStorage.setItem(RESUME, '1'); } catch { /* sin almacenamiento */ } location.reload();
 });
-try { if (sessionStorage.getItem(RESUME)) { sessionStorage.removeItem(RESUME); if (open && Object.keys(open.memories).length) play(open); } } catch { /* sin almacenamiento */ }
+try { if (sessionStorage.getItem(RESUME)) { sessionStorage.removeItem(RESUME); if (open) play(open); } } catch { /* sin almacenamiento */ }
 // en local solo si se pide (?sw), para no dejar una copia vieja pegada a ese puerto
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search === '?sw')) void navigator.serviceWorker.register('/sw.js').catch(() => { /* sin copia local, pero se juega igual */ });
 

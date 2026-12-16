@@ -12,6 +12,8 @@ export class Trainer {
   readonly cloud: number[][] = [];
   /** Cada vez que alguien se puso en cabeza, para poder volver a verlo correr. */
   readonly champions: Champion[] = [];
+  /** Un hilo no ha arrancado o se ha roto: casi siempre, porque han publicado otra versión con esta abierta. */
+  broken = false;
   asleep = false; private step = -1e9; private lastGain = 0; private wanted = true;
   private workers: Worker[] = []; private last: (Report | undefined)[] = [];
   /** Familias de los que han ido de visita a otro grupo: sus descendientes empiezan ahí. */
@@ -30,6 +32,7 @@ export class Trainer {
     for (let i = 0; i < count; i++) {
       const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e: MessageEvent<Report>) => this.receive(i, e.data);
+      w.onerror = () => { this.broken = true; };
       this.workers.push(w);
       this.send(w, { start: { ...start, group: i, size: touch ? 32 : 48 } });
     }
