@@ -53,15 +53,19 @@ function rebuild() {
 function setTweak(on: boolean) { tweaking = on; document.body.classList.toggle('tweak', on); button('tweak').setAttribute('aria-pressed', String(on)); }
 const nodePx = (i: number): Pt => { const { skeleton: s, view: v } = made!; return [s.nodes[i][0] * v.scale + v.ox, s.nodes[i][1] * v.scale + v.oy]; };
 
+let finger = -1; // quién está dibujando: los demás toques (la palma, otro dedo) no cuentan
 canvas.addEventListener('pointerdown', e => {
+  if (e.isPrimary && finger >= 0 && e.pointerType === 'touch') { current = null; grabbed = -1; } // no queda ningún otro dedo: el anterior se fue sin avisar
+  if (current && current.length < 4) current = null; // lo primero en tocar no se ha movido: era la palma
   if (training() || current || grabbed >= 0 || e.button) return;
-  const p: Pt = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId);
+  const p: Pt = [e.clientX, e.clientY]; finger = e.pointerId; canvas.setPointerCapture(finger);
   if (!tweaking) { current = [p]; return; }
   let best = 34;
   made?.skeleton.nodes.forEach((_, i) => { const q = nodePx(i), d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < best) { best = d; grabbed = i; } });
 });
 let pointer: Pt | null = null, setAt = -9, hadBody = false; // setAt: cuándo cuajó el último trazo
 canvas.addEventListener('pointermove', e => {
+  if ((current || grabbed >= 0) && e.pointerId !== finger) return;
   const p: Pt = [e.clientX, e.clientY]; pointer = p;
   if (current) for (const q of e.getCoalescedEvents?.().concat(e) ?? [e]) { // todos los puntos intermedios, y con el pulso suavizado
     const l = current[current.length - 1], n: Pt = [l[0] + (q.clientX - l[0]) * 0.55, l[1] + (q.clientY - l[1]) * 0.55];
@@ -78,7 +82,7 @@ function closing(s: Pt[]): boolean {
   return L > 90 && Math.hypot(s[0][0] - s[s.length - 1][0], s[0][1] - s[s.length - 1][1]) < 0.2 * L && Math.abs(A / 2) / (L * L) > 0.02;
 }
 const lift = (e: PointerEvent) => {
-  sound.wake();
+  sound.wake(); if (e.pointerId !== finger) return; finger = -1;
   if (current) {
     if (e.type === 'pointerup') current.push([e.clientX, e.clientY]);
     const good = current.length > 3; hadBody = !!body; if (good) { touched = true; strokes.push(current); setAt = performance.now() / 1000; sound.stroke(strokes.length - 1); }
