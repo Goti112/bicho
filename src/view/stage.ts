@@ -46,7 +46,7 @@ export class Stage {
     if (trial?.mute) this.lead.mute = trial.mute; this.experimenting = !!trial;
     this.ghost = trial ? new Sim(rig, trial.against, world) : this.foe ? new Sim(this.foe.rig, this.foe.genes, world) : rival ? new Sim(rival.rig, rival.genes, world) : genes === this.first ? null : new Sim(rig, this.first, world);
     this.clones = sample.filter(g => g !== genes).map(g => new Sim(rig, g, world));
-    this.t = this.owed = this.top = this.speed = this.sad = 0; this.told = false; this.finish = this.clock = 0; this.length = debut && !this.past.gens ? 6 : ROUND;
+    this.shove = null; this.t = this.owed = this.top = this.speed = this.sad = 0; this.told = false; this.finish = this.clock = 0; this.length = debut && !this.past.gens ? 6 : ROUND;
     this.x = this.where = this.lead.center()[0]; this.cam.x = this.x; this.cam.y = world.ground(this.x);
     this.say(trial ? trial.mute ? 'Cerebro tocado contra cerebro entero' : `Así corría en la generación ${trial.era}` : !debut ? `Generación ${this.gen}` : rival ? 'A ver qué tal con el retoque' : this.past.gens ? '¿Por dónde íbamos?' : seed ? 'Prueba con lo que ya sabía' : 'Acaba de nacer. No sabe ni que tiene patas.', debut ? 2600 : 1300);
     if (debut) this.sound.born();
@@ -84,9 +84,32 @@ export class Stage {
     if (!this.lead || !this.trainer.best) return;
     this.record = this.mark; this.trial = { genes, against: this.trainer.best.genes, mute: null, era }; this.trialDelta = null; this.next();
   }
+  /** Empujón en marcha: cuándo fue, a qué ritmo iba y desde cuándo vuelve a andar. La ronda ya no cuenta para nada. */
+  private shove: { t: number; speed: number; ok: number; told: boolean } | null = null; pushes = 0;
+  get pushed() { return !!this.shove; }
+  /** ¿Se puede empujar ahora? En los experimentos no: falsearía la comparación. */
+  get pushable() { return !!this.lead && !this.trial && !this.finish; }
+  push(at: readonly [number, number], vx: number, vy: number) {
+    if (!this.pushable) return false;
+    const s = this.lead!, hard = Math.hypot(vx, vy); s.push(at, vx, vy); this.pushes++;
+    this.shove = { t: s.frame / 60, speed: this.shove?.speed ?? this.speed, ok: 0, told: false };
+    this.length = Math.max(this.length, Math.min(30, s.frame / 60 + 4)); // que dé tiempo a ver si se levanta
+    this.sound.push(hard); const a = Math.atan2(vy, vx);
+    for (let k = 0; k < 26 && this.bubbles.length < 260; k++) { const b = a + (Math.random() - 0.5) * 1.5, v = hard * (0.25 + Math.random() * 0.6); this.bubbles.push({ x: at[0], y: at[1], vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: 0.5 + Math.random() * 0.5, r: 0.012 + Math.random() * 0.026 }); }
+    return true;
+  }
+  /** Se ha recuperado cuando vuelve a llevar buen ritmo, sin arrastrarse, medio segundo seguido. */
+  private recover(s: Sim) {
+    const p = this.shove!, since = s.frame / 60 - p.t; if (p.told || since < 0.25) return;
+    let drag = false; for (const i of this.rig.noble) if (s.touch[i]) drag = true;
+    p.ok = !drag && this.speed > Math.max(0.4, p.speed * 0.6) ? p.ok + DT : 0;
+    if (p.ok >= 0.5) { p.told = true; const took = since - 0.5; this.say(took < 0.35 ? '¡Ni se inmuta!' : `¡Recuperado en ${metres(took)} s!`, 1500); }
+    else if (since > 3.5) { p.told = true; this.say(p.speed < 0.4 ? 'Todavía no sabe levantarse' : 'De esta no se levanta', 1500); }
+  }
   /** Generaciones de sesiones anteriores. */
   get base() { return this.past.gens; }
   private close() {
+    if (this.shove) { if (this.shove.told) this.say('Con empujones no cuenta', 1300); return; }
     if (this.trial && this.ghost) { this.trialDelta = this.x - this.ghost.center()[0]; this.say(`${metres(this.x)} m. ${this.trial.mute ? 'Entero' : 'El de ahora'}: ${metres(this.ghost.center()[0])} m`, 1400); return; }
     if (this.foe && this.ghost) {
       const d = this.foeDelta = this.x - this.ghost.center()[0], first = this.foeBest <= 0 && d > 0; this.foeBest = Math.max(this.foeBest, d);
@@ -105,11 +128,12 @@ export class Stage {
     s.step(); this.ghost?.step(); if (this.options.clones) for (const c of this.clones) c.step();
     this.onTick?.(s);
     const [x] = s.center(); this.speed += ((x - this.where) / DT - this.speed) * 0.1; this.where = x;
-    if (this.t < this.length) { this.x = x; this.t = s.frame / 60; this.top = Math.max(this.top, x); }
+    if (this.t < this.length) { this.x = x; this.t = s.frame / 60; if (!this.shove) this.top = Math.max(this.top, x); }
+    if (this.shove) this.recover(s);
     this.sad += ((s.dragging > 25 && this.speed < 0.6 ? 1 : 0) - this.sad) * 0.06;
     for (let i = 0; i < this.rig.n; i++) if (s.impact[i] > 0.004 && this.noisy(s.impact[i]) && Math.random() < s.impact[i] * 40 && this.bubbles.length < 260)
       for (let k = 0; k < 3; k++) this.bubbles.push({ x: s.x[i], y: s.y[i] - 0.02, vx: (Math.random() - 0.65) * 1.6, vy: -Math.random() * 1.3, life: 0.6 + Math.random() * 0.6, r: 0.01 + Math.random() * 0.026 });
-    if (!this.told && !this.finish && !this.trial && !this.foe && this.record > 2 && x > this.record + 0.1) { this.told = true; this.say('¡Nuevo récord!', 1500); this.sound.record(); }
+    if (!this.told && !this.finish && !this.trial && !this.foe && !this.shove && this.record > 2 && x > this.record + 0.1) { this.told = true; this.say('¡Nuevo récord!', 1500); this.sound.record(); }
   }
   private noisy(force: number) { if (force > 0.008 && !this.options.slow) this.sound.step(force, this.world); return true; }
   /** 1 = tapado del todo: las rondas se funden en vez de cortar. */

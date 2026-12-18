@@ -53,6 +53,25 @@ function rebuild() {
 function setTweak(on: boolean) { tweaking = on; document.body.classList.toggle('tweak', on); button('tweak').setAttribute('aria-pressed', String(on)); }
 const nodePx = (i: number): Pt => { const { skeleton: s, view: v } = made!; return [s.nodes[i][0] * v.scale + v.ox, s.nodes[i][1] * v.scale + v.oy]; };
 
+// ───────── empujar al bicho ─────────
+let shove: { id: number; from: Pt; to: Pt } | null = null; // el gesto en marcha: se tira del bicho y sale disparado hacia ahí
+const toWorld = (p: Pt): Pt => { const c = stage!.camera(renderer.width, renderer.height); return [(p[0] - c.ax) / c.scale + c.x, (p[1] - c.ay) / c.scale + c.y]; };
+const onCreature = (p: Pt) => { if (!trainer || !body || !stage?.pushable) return false; const s = stage.lead!, [x, y] = toWorld(p), near = body.height * 0.35 + 0.2; for (let i = 0; i < body.n; i++) if (Math.hypot(s.x[i] - x, s.y[i] - y) < near) return true; return false; };
+/** Cuánto y hacia dónde: según lo que se arrastre; un toque suelto empuja hacia atrás. */
+function force(from: Pt, to: Pt): Pt { const dx = to[0] - from[0], dy = to[1] - from[1], d = Math.hypot(dx, dy); if (d < 12) return [-2.6, -1.6]; const v = Math.min(6, 1.5 + d / 32); return [dx / d * v, dy / d * v]; }
+function drawShove() {
+  if (!shove) return; const { from: a, to: b } = shove, d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d < 12) return;
+  const t = Math.atan2(b[1] - a[1], b[0] - a[0]), r = 9 + Math.min(9, d / 16); pen.save(); pen.lineCap = pen.lineJoin = 'round';
+  for (const [w, c] of [[11, '#04141bb0'], [5, '#ffd45e']] as const) { pen.strokeStyle = c; pen.lineWidth = w; pen.beginPath(); pen.moveTo(...a); pen.lineTo(...b); pen.moveTo(b[0] - Math.cos(t - 0.6) * r * 1.6, b[1] - Math.sin(t - 0.6) * r * 1.6); pen.lineTo(...b); pen.lineTo(b[0] - Math.cos(t + 0.6) * r * 1.6, b[1] - Math.sin(t + 0.6) * r * 1.6); pen.stroke(); }
+  pen.restore();
+}
+canvas.addEventListener('pointerdown', e => { if (training() && !shove && !e.button && onCreature([e.clientX, e.clientY])) { shove = { id: e.pointerId, from: [e.clientX, e.clientY], to: [e.clientX, e.clientY] }; canvas.setPointerCapture(e.pointerId); } });
+canvas.addEventListener('pointermove', e => { if (shove?.id === e.pointerId) shove.to = [e.clientX, e.clientY]; else if (e.pointerType === 'mouse') canvas.style.cursor = training() && onCreature([e.clientX, e.clientY]) ? 'grab' : ''; });
+canvas.addEventListener('pointerup', e => { if (shove?.id !== e.pointerId) return; const { from } = shove; shove = null; sound.wake(); if (trainer && stage?.lead) stage.push(near(from), ...force(from, [e.clientX, e.clientY])); });
+canvas.addEventListener('pointercancel', e => { if (shove?.id === e.pointerId) shove = null; });
+/** El bicho se ha movido desde que se le tocó: el golpe va a su punto más cercano. */
+function near(p: Pt): Pt { const s = stage!.lead!, [x, y] = toWorld(p); let b = 0; for (let i = 1; i < body!.n; i++) if (Math.hypot(s.x[i] - x, s.y[i] - y) < Math.hypot(s.x[b] - x, s.y[b] - y)) b = i; return [s.x[b], s.y[b]]; }
+
 let finger = -1; // quién está dibujando: los demás toques (la palma, otro dedo) no cuentan
 canvas.addEventListener('pointerdown', e => {
   if (e.isPrimary && finger >= 0 && e.pointerType === 'touch') { current = null; grabbed = -1; } // no queda ningún otro dedo: el anterior se fue sin avisar
@@ -201,6 +220,7 @@ function enter(world: WorldId) {
 }
 const TOGGLES = [['clones', 'clones'], ['first', 'first'], ['slow', 'slow']] as const;
 for (const [id, key] of TOGGLES) button(id).onclick = () => { if (stage) button(id).setAttribute('aria-pressed', String(stage.options[key] = !stage.options[key])); };
+button('push').onclick = () => { const s = stage?.lead; if (s && !stage!.push(s.center(), -2.6, -1.6) && stage!.trial) say('En los experimentos no se empuja', 1300); };
 button('latest').onclick = () => stage?.next();
 button('sound').onclick = () => { const off = sound.toggle(); button('sound').setAttribute('aria-pressed', String(!off)); try { localStorage.setItem('bicho:mute', off ? '1' : '0'); } catch { /* sin almacenamiento */ } };
 button('sound').setAttribute('aria-pressed', String(!sound.muted));
@@ -372,7 +392,7 @@ function frame(ms: number) {
   const time = ms / 1000, gap = time - last, dt = Math.min(0.05, gap); last = time; adapt(gap); pen.clearRect(0, 0, renderer.width, renderer.height);
   if (derby) { derby.update(dt); drawLabels(pen, derby.draw(renderer, time), derby, renderer.width, renderer.height); if (++frames % 6 === 0) showRanking(); }
   else if (stage) {
-    stage.update(dt); drawLabels(pen, stage.draw(renderer, time), stage, renderer.width, renderer.height); lab.overlay(pen, stage.camera(renderer.width, renderer.height)); lab.draw(time, dt);
+    stage.update(dt); drawLabels(pen, stage.draw(renderer, time), stage, renderer.width, renderer.height); lab.overlay(pen, stage.camera(renderer.width, renderer.height)); drawShove(); lab.draw(time, dt);
     if (++frames % 3 === 0) {
       $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = !trainer ? `${stage.gen.toLocaleString('es-ES')} generaciones entrenando` : stage.lead ? `Generación ${stage.gen} · ${trainer.tries.toLocaleString('es-ES')} intentos` : 'Naciendo…';
       button('dare').disabled = !stage.lead; if (trainer) drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (trainer && stage.lead && !lab.isOpen) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card();

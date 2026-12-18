@@ -104,3 +104,9 @@ describe('dibujos con muchas piezas', () => {
   });
   it('con pocas piezas no se simplifica nada', () => { for (const e of Object.values(EXAMPLES)) expect(sketch(e)!.simple).toBe(false); expect(sketch(bug(6))!.simple).toBe(false); });
 });
+
+it('un empujón desplaza al bicho, sin romperlo, y quien no lo recibe corre igual', () => {
+  const r = rig(sketch(EXAMPLES.Perro)!.skeleton)!, g = randomGenes(r, rand(5)), run = (vx: number) => { const s = new Sim(r, g, WORLDS.llano); for (let i = 0; i < 400; i++) { if (i === 120 && vx) s.push(s.center(), vx, -2); s.step(); } return s; };
+  const still = run(0), back = run(-5), front = run(5); expect(back.center()[0]).toBeLessThan(still.center()[0]); expect(front.center()[0]).toBeGreaterThan(still.center()[0]); expect([...run(0).x]).toEqual([...still.x]);
+  for (const s of [back, front]) for (let k = 0; k < r.ca.length; k++) expect(Math.abs(Math.hypot(s.x[r.ca[k]] - s.x[r.cb[k]], s.y[r.ca[k]] - s.y[r.cb[k]]) - r.cl[k])).toBeLessThan(0.08);
+});

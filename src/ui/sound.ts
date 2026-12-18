@@ -32,6 +32,7 @@ export class Sound {
   }
   /** Una nota por trazo, subiendo: dibujar suena a que algo va tomando forma. */
   stroke(n: number) { const f = 294 * Math.pow(2, [0, 2, 4, 7, 9][n % 5] / 12 + Math.floor(n / 5) % 2); this.note('sine', f, f * 1.03, 0.22, 0.22); }
+  push(speed: number) { const v = Math.min(0.5, 0.2 + speed * 0.05); this.note('triangle', 260, 70, v, 0.16); this.note('sine', 520, 1100, v * 0.4, 0.12, 0.02); }
   born() { [330, 440, 660].forEach((f, i) => this.note('sine', f, f * 1.25, 0.3, 0.16, i * 0.09)); }
   record() { [523, 659, 784, 1047].forEach((f, i) => this.note('triangle', f, f, 0.3, i === 3 ? 0.5 : 0.16, i * 0.09)); }
 }

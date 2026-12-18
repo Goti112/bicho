@@ -31,6 +31,12 @@ export class Sim {
     return [a / total, b / total];
   }
 
+  /** Un empujón de (vx, vy) m/s en el punto dado: lo que está cerca se lo lleva más, y por eso también gira. Solo se usa en pantalla, nunca al entrenar. */
+  push(at: readonly [number, number], vx: number, vy: number) {
+    const R = this.rig.height * 0.8 + 0.1;
+    for (let i = 0; i < this.rig.n; i++) { const dx = (this.x[i] - at[0]) / R, dy = (this.y[i] - at[1]) / R, k = 0.45 + 0.75 / (1 + dx * dx + dy * dy); this.px[i] -= vx * k * H; this.py[i] -= vy * k * H; }
+  }
+
   private think(cx: number) {
     const { rig, genes: g, input, hidden, output, world } = this, { IN, J, tilt } = rig;
     this.phase += DT * 4 * 3.141592653589793 * (1.6 + tanh(g[rig.genes - 1]));

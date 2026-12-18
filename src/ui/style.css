@@ -47,7 +47,7 @@ label,legend{font-size:19px;font-weight:600;margin-bottom:8px;padding:0;display:
 #shout{position:absolute;top:27%;left:16px;right:16px;text-align:center;font-size:clamp(24px,4.4vw,44px);font-weight:650;line-height:1.1;text-shadow:0 3px 26px #04141f;opacity:0;transform:translateY(8px) scale(.97);transition:.3s;text-wrap:balance}
 #shout.on{opacity:1;transform:none}
 .dock{position:absolute;left:14px;right:14px;bottom:max(18px,env(safe-area-inset-bottom));display:grid;gap:10px}
-#options #latest{grid-column:1/-1}
+body[data-screen=train]>canvas{touch-action:none}
 #card{justify-self:center;pointer-events:auto;background:#08303cf2;border-radius:20px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:center;max-width:920px;text-align:center}
 #card .up{color:var(--go)}
 h2{margin:0 0 14px;font-size:26px;font-weight:650;line-height:1.1}
