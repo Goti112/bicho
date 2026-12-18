@@ -28,7 +28,7 @@ export function fillList(box: HTMLElement, all: Creature[], open: Creature | nul
   box.replaceChildren(...[...all].sort((a, b) => b.touched - a.touched).map(c => {
     const li = document.createElement('li'), go = document.createElement('button'), text = document.createElement('span'), name = document.createElement('b'), marks = document.createElement('small'), del = document.createElement('button');
     name.textContent = c.name;
-    marks.textContent = Object.values(WORLDS).filter(w => mark(c.memories[w.id]) > 0.1).map(w => `${w.name} ${metres(mark(c.memories[w.id]))} m`).join(' · ') || 'Aún sin marca';
+    marks.textContent = Object.values(WORLDS).filter(w => mark(c.memories[w.id]) > 0.1).map(w => `${w.name}\u00a0${metres(mark(c.memories[w.id]))}\u00a0m`).join('\u00a0· ') || 'Aún sin marca';
     text.append(name, marks); go.className = 'pick'; go.append(portrait(c), text); go.onclick = () => pick(c); if (c === open) go.setAttribute('aria-current', 'true');
     del.type = go.type = 'button'; del.className = 'del'; del.textContent = 'Borrar'; del.setAttribute('aria-label', `Borrar a ${c.name}`);
     del.onclick = () => { if (del.dataset.sure) remove(c); else { del.dataset.sure = '1'; del.textContent = '¿Seguro?'; del.setAttribute('aria-label', `Confirmar: borrar a ${c.name}`); } };

@@ -81,3 +81,10 @@ describe('dos pestañas a la vez', () => {
   });
   it('sin cambios de fuera no hace nada', () => { const l = [named('a')]; save(l); expect(merge(l, null)).toBe(l); });
 });
+
+it('al guardar seguido, lo que cambia en el bicho abierto siempre llega', () => {
+  const a = creature(), b = { ...creature(), id: 'b', name: 'Turbo' }, look = (id: string) => restore().list.find(c => c.id === id)!; store({ open: 'a', draft: null, list: [a, b] });
+  a.memories.luna!.record = 20; store({ open: 'a', draft: null, list: [a, b] }); expect(look('a').memories.luna!.record).toBe(20);
+  a.memories.luna!.record = 30; a.touched = 6; store({ open: 'b', draft: null, list: [a, b] }); expect(look('a').memories.luna!.record).toBe(30);
+  tweak(b, moved()); store({ open: 'b', draft: null, list: [a, b] }); store({ open: null, draft: null, list: [a, b] }); expect(look('b').before!.skeleton).toEqual(b.before!.skeleton); expect(look('b').name).toBe('Turbo');
+});

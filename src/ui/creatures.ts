@@ -33,7 +33,7 @@ const KEY = 'bicho:2', OLD = 'bicho:1', LIMIT = 40, FAMILIES = 12; // las famili
 // los genes son enteros de 8 bits en pasos de 1/32
 const packed = new WeakMap<Float32Array, string>(); // se guarda cada pocos segundos y casi nada cambia
 const pack = (g: Float32Array) => { let s = packed.get(g); if (!s) packed.set(g, s = btoa(String.fromCharCode(...Uint8Array.from(g, v => Math.round(v * 32) + 128)))); return s; };
-const unpack = (s: string) => Float32Array.from(atob(s), c => (c.charCodeAt(0) - 128) / 32);
+const unpack = (s: string) => { const g = Float32Array.from(atob(s), c => (c.charCodeAt(0) - 128) / 32); packed.set(g, s); return g; };
 type Raw = Record<string, any>;
 const packKin = (k: Kin) => ({ ...k, genes: pack(k.genes) });
 function unpackKin(raw: unknown, size: number): Kin[] | undefined {
@@ -57,12 +57,19 @@ export function merge(mine: Creature[], open: Creature | null): Creature[] {
   const have = new Set(mine.map(c => c.id)); return [...kept, ...[...there.values()].filter(c => !have.has(c.id) && !before.has(c.id))]; // si lo conocía y no lo tengo, lo he borrado yo
 }
 
+// el texto de los bichos que no están abiertos se reutiliza: solo cambia el que está entrenando
+const texts = new WeakMap<Creature, { key: string; text: string }>();
+function write(c: Creature, kin: boolean, fresh: boolean): string {
+  const key = `${c.touched} ${c.skin} ${c.name} ${!!c.before} ${kin}`, old = texts.get(c); if (!fresh && old?.key === key) return old.text;
+  const text = JSON.stringify({ ...packVersion(c, kin), before: c.before && packVersion(c.before, kin) }); if (fresh) texts.delete(c); else texts.set(c, { key, text }); return text;
+}
+
 /** Devuelve false si el navegador no deja guardar (sin sitio o en privado). */
 export function store(s: Saved): boolean {
   const recent = [...s.list].sort((a, b) => b.touched - a.touched).slice(0, LIMIT);
   for (const families of [FAMILIES, 1, 0]) try { // si no caben, antes se pierden las familias que los bichos
-    const list = recent.map((c, i) => ({ ...packVersion(c, i < families), before: c.before && packVersion(c.before, i < families) }));
-    const text = JSON.stringify({ ...s, draft: s.draft && { ...s.draft, strokes: round(s.draft.strokes) }, list }); localStorage.setItem(KEY, text);
+    const head = JSON.stringify({ open: s.open, draft: s.draft && { ...s.draft, strokes: round(s.draft.strokes) } });
+    const text = `${head.slice(0, -1)},"list":[${recent.map((c, i) => write(c, i < families, c.id === s.open)).join()}]}`; localStorage.setItem(KEY, text);
     last = text; known = new Set(recent.map(c => c.id)); return true;
   } catch { /* no cabe: con menos */ }
   return false;
