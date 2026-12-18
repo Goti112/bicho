@@ -61,7 +61,7 @@ export class Lab {
 
   /** Se llama al empezar a entrenar un bicho o cambiar de mundo. */
   attach(stage: Stage, trainer: Trainer, skeleton: Skeleton) {
-    this.stage = stage; this.trainer = trainer; this.skeleton = skeleton; this.body = anatomy(stage.rig); this.sort(); this.era = this.pinned = this.hover = -1; this.answer = this.askedFor = this.genes = null; this.relay = this.kin = null;
+    this.stage = stage; this.trainer = trainer; this.skeleton = skeleton; this.shown = ''; this.body = anatomy(stage.rig); this.sort(); this.era = this.pinned = this.hover = -1; this.answer = this.askedFor = this.genes = null; this.relay = this.kin = null;
     this.useIn = new Float32Array(stage.rig.IN); this.useHid.fill(0); this.push = new Float32Array(stage.rig.n); this.flash = new Float32Array(stage.rig.genes); this.clear();
     stage.onTick = s => { if (this.isOpen) this.listen(s); }; stage.onRound = () => { this.clear(); this.ask(); }; this.layout();
   }
