@@ -2,8 +2,15 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
+// dónde va a estar publicada: Vercel lo dice al compilar; en otro sitio, SITE_URL=https://…
+const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
+const site = env.SITE_URL ?? (env.VERCEL_PROJECT_PRODUCTION_URL && `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`);
+
 export default defineConfig({
-  plugins: [{ // apunta en sw.js los archivos de esta versión, para que funcione sin conexión desde la primera visita
+  plugins: [{ // WhatsApp y compañía solo enseñan la portada si su dirección está completa
+    name: 'portada', apply: 'build',
+    transformIndexHtml: html => site ? html.replace('content="/portada.jpg"', `content="${site.replace(/\/$/, '')}/portada.jpg"`) : html,
+  }, { // apunta en sw.js los archivos de esta versión, para que funcione sin conexión desde la primera visita
     name: 'sin-conexion', apply: 'build',
     writeBundle(o, bundle) {
       if (!bundle['index.html']) return;

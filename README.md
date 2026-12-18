@@ -46,7 +46,7 @@ npm run build    # web lista para publicar, en dist/
 npm run fast     # recompila la física rápida
 ```
 
-Es una web estática: basta con subir `dist/`. Al publicarla, `og:image` en `index.html` necesita la dirección completa para que WhatsApp enseñe la portada.
+Es una web estática: basta con subir `dist/`. Para que WhatsApp enseñe la portada, la dirección tiene que conocerse al compilar: en Vercel se coge sola y en otro sitio se pasa con `SITE_URL=https://… npm run build`. `vercel.json` lleva las cabeceras de seguridad y de caché.
 
 ## Límites conocidos
 
