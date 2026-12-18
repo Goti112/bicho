@@ -188,7 +188,7 @@ export class Lab {
     if (!this.isOpen || !this.stage?.lead || !this.trainer) return;
     const c = this.canvas, d = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight, W = Math.round(w * d), H = Math.round(h * d); if (!w || !h) return;
     // el cerebro piensa 30 veces por segundo: dibujarlo más a menudo solo gasta batería
-    const view = `${this.tab} ${this.focus} ${W} ${H}`; this.skip = !this.skip && this.tab === 'cerebro' && view === this.shown; if (this.skip) return; this.shown = view;
+    const view = `${this.tab} ${this.focus} ${W} ${H}`; this.skip = !this.skip && this.tab === 'cerebro' && view === this.shown; if (this.skip) { this.prepare(time); return; } this.shown = view;
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     this.g.setTransform(d, 0, 0, d, 0, 0); this.g.clearRect(0, 0, w, h); this.g.textBaseline = 'middle';
     if (this.tab === 'cerebro') this.drawBrain(w, h, time); else if (this.tab === 'pasos') this.drawSteps(w, h); else if (this.tab === 'familia') this.drawFamily(w, h, dt); else this.drawEvolution(w, h, dt);
@@ -196,21 +196,21 @@ export class Lab {
   }
   private text(t: string, x: number, y: number, size = 13, color = SOFT, align: CanvasTextAlign = 'left', weight = 500) { const g = this.g; g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); }
 
-  private drawBrain(w: number, h: number, time: number) {
-    const g = this.g, s = this.stage!.lead!, { IN, J } = s.rig, n = IN + HIDDEN + J, small = w < 520, top = 26, H = h - top - 6, xs = small ? H / IN < 12.5 ? [w * 0.24, w * 0.45, w * 0.64] : [w * 0.3, w * 0.52, w * 0.7] : [w * 0.27, w * 0.52, w * 0.74];
-    const at = (u: number): Spot => {
-      const o = this.place[u], [l, i, m] = o < IN ? [0, o, IN] : o < IN + HIDDEN ? [1, o - IN, HIDDEN] : [2, o - IN - HIDDEN, J], row = H / m;
-      return { x: xs[l], y: top + (i + 0.5) * row, r: l === 1 ? Math.min(11, row * 0.3) : Math.max(2.5, Math.min(7, row / 2 - 5)) };
-    };
-    const P = this.spots = Array.from({ length: n }, (_, u) => at(u)), f = this.focus, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.text('Siente', xs[0], 10, 14, INK, 'center', 600); this.text('Piensa', xs[1], 10, 14, INK, 'center', 600); this.text('Mueve', xs[2], 10, 14, INK, 'center', 600);
-    g.lineCap = 'round';
+  /** Las conexiones que entran se pintan aparte, en el fotograma que queda libre entre dos dibujos: así ninguno se lleva todo el trabajo. */
+  private readonly layer = document.createElement('canvas'); private ready = '';
+  private prepare(time: number) {
+    const c = this.canvas, l = this.layer, g = l.getContext('2d')!, d = Math.min(2, devicePixelRatio || 1); if (l.width !== c.width || l.height !== c.height) { l.width = c.width; l.height = c.height; }
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, l.width, l.height); this.wires(g, true, time); this.ready = this.shown;
+  }
+  private wires(g: CanvasRenderingContext2D, incoming: boolean, time: number) {
+    const s = this.stage!.lead!, { IN, J } = s.rig, P = this.spots, f = this.focus, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    g.lineCap = 'butt'; // las puntas quedan debajo de las neuronas
     // agrupadas por color e intensidad: unas pocas pasadas en vez de cientos
     const lines = new Map<number, Path2D>(), dots = [new Path2D(), new Path2D()], LV = 8;
     const wire = (a: number, b: number, w: number, x: number, seed: number) => {
       const v = w * (f === a || f === b ? Math.sign(x || 1) * Math.max(1.1, Math.abs(x)) : x); // al elegir una pieza, sus conexiones se ven aunque esté callada
 
-      const mine = f < 0 || f === a || f === b, m = Math.min(1, Math.abs(v) * 0.55); if (!mine ? m < 0.12 : m < 0.05) return;
+      const mine = f < 0 || f === a || f === b, m = Math.min(1, Math.abs(v) * 0.55); if (!mine ? m < 0.12 : m < 0.08) return;
       const p = P[a], q = P[b], mx = (p.x + q.x) / 2, side = v > 0 ? 0 : 1, key = side * 100 + (mine ? 1 + Math.round(m * LV) : 0);
       let path = lines.get(key); if (!path) lines.set(key, path = new Path2D()); path.moveTo(p.x, p.y); path.bezierCurveTo(mx, p.y, mx, q.y, q.x, q.y);
       if (mine && m > 0.22 && !still) { // el impulso viaja por la conexión
@@ -218,10 +218,21 @@ export class Lab {
         const R = 1 + m * 2.2; dots[side].moveTo(x + R, y); dots[side].arc(x, y, R, 0, 7);
       }
     };
-    for (let a = 0; a < HIDDEN; a++) for (let i = 0; i < IN; i++) wire(i, IN + a, this.wIn(a, i), s.input[i], a * 31 + i);
-    for (let j = 0; j < J; j++) for (let a = 0; a < HIDDEN; a++) wire(IN + a, IN + HIDDEN + j, this.wOut(j, a), s.hidden[a], j * 17 + a * 7);
+    if (incoming) for (let a = 0; a < HIDDEN; a++) for (let i = 0; i < IN; i++) wire(i, IN + a, this.wIn(a, i), s.input[i], a * 31 + i);
+    else for (let j = 0; j < J; j++) for (let a = 0; a < HIDDEN; a++) wire(IN + a, IN + HIDDEN + j, this.wOut(j, a), s.hidden[a], j * 17 + a * 7);
     for (const [key, path] of [...lines].sort((a, b) => a[0] % 100 - b[0] % 100)) { const k = key % 100, m = (k - 1) / LV; g.strokeStyle = rgba(key < 100 ? POS : NEG, k ? 0.07 + m * (f < 0 ? 0.55 : 0.85) : 0.05); g.lineWidth = k ? 0.6 + m * 2.6 : 0.8; g.stroke(path); }
     dots.forEach((p, i) => { g.fillStyle = rgba(i ? NEG : POS, 0.95); g.fill(p); });
+  }
+  private drawBrain(w: number, h: number, time: number) {
+    const g = this.g, s = this.stage!.lead!, { IN, J } = s.rig, n = IN + HIDDEN + J, small = w < 520, top = 26, H = h - top - 6, xs = small ? H / IN < 12.5 ? [w * 0.24, w * 0.45, w * 0.64] : [w * 0.3, w * 0.52, w * 0.7] : [w * 0.27, w * 0.52, w * 0.74];
+    const at = (u: number): Spot => {
+      const o = this.place[u], [l, i, m] = o < IN ? [0, o, IN] : o < IN + HIDDEN ? [1, o - IN, HIDDEN] : [2, o - IN - HIDDEN, J], row = H / m;
+      return { x: xs[l], y: top + (i + 0.5) * row, r: l === 1 ? Math.min(11, row * 0.3) : Math.max(2.5, Math.min(7, row / 2 - 5)) };
+    };
+    const P = this.spots = Array.from({ length: n }, (_, u) => at(u)), f = this.focus;
+    this.text('Siente', xs[0], 10, 14, INK, 'center', 600); this.text('Piensa', xs[1], 10, 14, INK, 'center', 600); this.text('Mueve', xs[2], 10, 14, INK, 'center', 600);
+    if (this.ready !== this.shown) this.prepare(time);
+    g.drawImage(this.layer, 0, 0, this.layer.width / Math.min(2, devicePixelRatio || 1), this.layer.height / Math.min(2, devicePixelRatio || 1)); this.wires(g, false, time); g.lineCap = 'round';
     const all = this.answer ? Math.max(1, Math.abs(this.answer.whole)) : 1;
     for (let u = 0; u < n; u++) {
       const p = P[u], v = u < IN ? s.input[u] : u < IN + HIDDEN ? s.hidden[u - IN] : s.output[u - IN - HIDDEN], m = Math.min(1, Math.abs(v)), c = v > 0 ? POS : NEG, off = this.muted(u), l = this.loss(u);
@@ -260,16 +271,23 @@ export class Lab {
     }
   }
 
+  /** La nube de intentos son miles de puntos: se pinta aparte, unas pocas veces por segundo, y la escala solo cambia con ella. */
+  private readonly mist = document.createElement('canvas'); private span = { N: 10, max: 2, until: 0, key: '' };
   private drawEvolution(w: number, h: number, dt: number) {
     const g = this.g, t = this.trainer!, cloud = t.cloud, hist = t.history, left = 40, right = w - 12, top = 26, cols = Math.max(24, Math.floor((w - 4) / 13)), genes = t.best?.genes, rowsN = Math.ceil(this.stage!.rig.genes / cols), cell = Math.min(14, (w - 4) / cols), dna = Math.min(h * 0.42, rowsN * cell), ch = dna / rowsN, bottom = h - dna - 46;
     this.text('Cada punto, un intento. La línea, el que va ganando.', w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
-    const N = Math.max(10, hist.length), max = Math.max(2, ...hist, ...cloud.slice(-1).flat()) * 1.08, min = -max * 0.18, X = (k: number) => left + (k + 0.5) / N * (right - left), Y = (v: number) => bottom - (Math.max(min, v) - min) / (max - min) * (bottom - top);
+    const key = `${w} ${h} ${this.stage!.world}`, now = performance.now(), stale = now > this.span.until || key !== this.span.key; if (stale) this.span = { N: Math.max(10, hist.length), max: Math.max(2, ...hist, ...cloud.slice(-1).flat()) * 1.08, until: now + 300, key };
+    const { N, max } = this.span, min = -max * 0.18, X = (k: number) => left + (k + 0.5) / N * (right - left), Y = (v: number) => bottom - (Math.max(min, v) - min) / (max - min) * (bottom - top);
     const step = max > 24 ? 10 : max > 9 ? 5 : max > 4 ? 2 : 1; for (let v = 0; v < max; v += step) { g.fillStyle = GRID; g.fillRect(left, Y(v), right - left, 1); this.text(`${v} m`, left - 6, Y(v), 12, SOFT, 'right'); }
-    g.fillStyle = 'rgba(120,190,255,.42)'; const jump = Math.max(1, Math.ceil(cloud.length / 260)), r = N > 120 ? 1.2 : 1.8, wide = (right - left) / N;
-    for (let k = 0; k < cloud.length; k += jump) cloud[k]?.forEach((v, i) => { if (v >= min) g.fillRect(X(k) + ((i * 0.618) % 1 - 0.5) * wide * 0.8 * jump - r, Y(v) - r, r * 2, r * 2); });
-    g.strokeStyle = '#ffd45e'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); hist.forEach((v, k) => g.lineTo(X(k), Y(v))); g.stroke();
+    if (stale) {
+      const c = this.mist, q = c.getContext('2d')!, d = Math.min(2, devicePixelRatio || 1); c.width = this.canvas.width; c.height = this.canvas.height; q.setTransform(d, 0, 0, d, 0, 0);
+      q.fillStyle = 'rgba(120,190,255,.42)'; const jump = Math.max(1, Math.ceil(cloud.length / 180)), r = N > 120 ? 1.2 : 1.8, wide = (right - left) / N;
+      for (let k = 0; k < cloud.length; k += jump) cloud[k]?.forEach((v, i) => { if (v >= min) q.fillRect(X(k) + ((i * 0.618) % 1 - 0.5) * wide * 0.8 * jump - r, Y(v) - r, r * 2, r * 2); });
+    }
+    g.drawImage(this.mist, 0, 0, w, h);
+    g.strokeStyle = '#ffd45e'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); hist.forEach((v, k) => { if (k < N) g.lineTo(X(k), Y(v)); }); g.stroke();
     this.plot = { left, right, top, bottom, n: N }; const running = this.stage!.trial?.era ?? 0;
-    t.champions.forEach((c, i) => { const on = i === this.era, live = running === this.stage!.base + c.gen, x = X(c.gen - 1), y = Y(c.distance); g.fillStyle = '#061c26'; g.beginPath(); g.arc(x, y, on || live ? 9 : 5, 0, 7); g.fill(); g.fillStyle = live ? INK : '#ffd45e'; g.beginPath(); g.arc(x, y, on || live ? 6.5 : 3.5, 0, 7); g.fill(); });
+    t.champions.forEach((c, i) => { const on = i === this.era, live = running === this.stage!.base + c.gen, x = X(Math.min(N, c.gen) - 1), y = Y(c.distance); g.fillStyle = '#061c26'; g.beginPath(); g.arc(x, y, on || live ? 9 : 5, 0, 7); g.fill(); g.fillStyle = live ? INK : '#ffd45e'; g.beginPath(); g.arc(x, y, on || live ? 6.5 : 3.5, 0, 7); g.fill(); });
     this.text(`generación ${this.stage!.base + 1}`, left, bottom + 13, 12); this.text(`${this.stage!.base + hist.length}`, right, bottom + 13, 12, SOFT, 'right');
     // ADN: azul frena, amarillo empuja; destella lo que acaba de cambiar
     if (!genes) return; if (this.genes !== genes) { if (this.genes) for (let k = 0; k < genes.length; k++) if (genes[k] !== this.genes[k]) this.flash[k] = 1; this.genes = genes; }
