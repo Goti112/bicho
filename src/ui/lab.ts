@@ -5,6 +5,7 @@ import type { Sim } from '../core/sim';
 import type { Skeleton } from '../core/skeleton';
 import { WORLDS } from '../core/worlds';
 import type { Trainer } from '../train/trainer';
+import { SIDES, TESTS } from '../core/tough';
 import type { Answer, Ask } from '../train/probe';
 import type { Camera } from '../view/renderer';
 import { metres, type Stage } from '../view/stage';
@@ -106,6 +107,11 @@ export class Lab {
     if (!this.probe) { this.probe = new Worker(new URL('../train/probe.ts', import.meta.url), { type: 'module' }); this.probe.onmessage = (e: MessageEvent<Answer>) => { if (e.data.id === this.asked) this.answer = e.data; }; }
     this.askedFor = genes; this.probe.postMessage({ id: ++this.asked, skeleton: this.skeleton!, world: s.world, genes } satisfies Ask);
   }
+  /** Cuántos empujones aguanta y por dónde flojea, medido en segundo plano. */
+  private grit() {
+    if (!this.answer) return ' Midiendo cuánto aguanta…'; const h = this.answer.held; if (!h) return ''; const sum = h.reduce((p, q) => p + q, 0), low = Math.min(...h);
+    return ` Aguanta ${sum} de ${h.length * TESTS} empujones${low === TESTS ? ': no hay quien lo tumbe.' : sum ? `; lo que peor lleva es que lo empujen ${SIDES[h.indexOf(low)][0]}.` : '.'}`;
+  }
   private loss(u: number) { return this.answer ? this.answer.whole - this.answer.without[u] : null; }
   private muted(u: number) { return !!this.stage?.trial?.mute?.[u]; }
   /** El campeón que mandaba en la generación que se ha tocado. */
@@ -150,7 +156,7 @@ export class Lab {
     } else if (this.tab === 'pasos') {
       const n = Math.max(1, this.speed.length), mean = (a: number[]) => a.reduce((p, q) => p + q, 0) / n, legs = this.body!.limbs.map((l, i) => l.leg ? i : -1).filter(i => i >= 0);
       let steps = 0, air = 0; this.feet.forEach((f, k) => { if (!f.some(v => v)) air++; for (const i of legs) if (k && f[i] && !this.feet[k - 1][i]) steps++; });
-      title = `${num(Math.max(0, mean(this.speed)))} m/s`; text = `${num(steps / n * 60)} pasos por segundo · ${Math.round(air / n * 100)} % del tiempo sin apoyar ninguna punta · ${Math.round(mean(this.level.map(Math.abs)) * 57.3)}° de inclinación media`;
+      title = `${num(Math.max(0, mean(this.speed)))} m/s`; text = `${num(steps / n * 60)} pasos por segundo · ${Math.round(air / n * 100)} % del tiempo sin apoyar ninguna punta · ${Math.round(mean(this.level.map(Math.abs)) * 57.3)}° de inclinación media.${this.grit()}`;
     } else if (this.tab === 'familia') {
       const l = this.trainer!.best?.line ?? [], k = this.kin, i = k ? l.indexOf(k) : -1, past = s.trial?.era ? s.trial : null;
       if (k && i >= 0) {

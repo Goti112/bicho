@@ -1,5 +1,6 @@
 import type { Rig } from '../core/rig';
 import { DT, Sim } from '../core/sim';
+import { Recovery } from '../core/tough';
 import { WORLDS, type WorldId } from '../core/worlds';
 import type { Sound } from '../ui/sound';
 import { PAST, type Skin } from './palettes';
@@ -87,7 +88,7 @@ export class Stage {
   /** Empujón en marcha: cuándo fue, a qué ritmo iba y desde cuándo vuelve a andar. La ronda ya no cuenta para nada. */
   /** El mismo bicho en la misma ronda, pero sin el empujón, y cuánto se ha apartado de él cada pieza del cerebro en el segundo siguiente. */
   twin: Sim | null = null; react: Float32Array | null = null;
-  private shove: { t: number; speed: number; ok: number; told: boolean } | null = null; pushes = 0;
+  private shove: { t: number; watch: Recovery; told: boolean } | null = null; pushes = 0;
   get pushed() { return !!this.shove; }
   /** ¿Se puede empujar ahora? En los experimentos no: falsearía la comparación. */
   get pushable() { return !!this.lead && !this.trial; }
@@ -96,20 +97,16 @@ export class Stage {
   push(at: readonly [number, number], vx: number, vy: number) {
     if (!this.pushable) return false;
     const s = this.lead!, hard = Math.hypot(vx, vy); this.twin ??= s.twin(); this.react = new Float32Array(s.rig.IN + s.hidden.length + s.rig.J); s.push(at, vx, vy); this.pushes++;
-    this.shove = { t: s.frame / 60, speed: this.shove?.speed ?? this.speed, ok: 0, told: false };
+    this.shove = { t: s.frame / 60, watch: new Recovery(s.frame / 60, this.shove?.watch.before ?? this.speed), told: false };
     this.length = Math.max(this.length, Math.min(30, s.frame / 60 + 4)); // que dé tiempo a ver si se levanta
     this.finish = 0; this.sound.push(hard); const a = Math.atan2(vy, vx);
     for (let k = 0; k < 26 && this.bubbles.length < 260; k++) { const b = a + (Math.random() - 0.5) * 1.5, v = hard * (0.25 + Math.random() * 0.6); this.bubbles.push({ x: at[0], y: at[1], vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: 0.5 + Math.random() * 0.5, r: 0.012 + Math.random() * 0.026 }); }
     return true;
   }
   private compare(a: Sim, b: Sim) { let k = 0; for (const [p, q] of [[a.input, b.input], [a.hidden, b.hidden], [a.output, b.output]]) for (let i = 0; i < p.length; i++) this.react![k++] += Math.abs(p[i] - q[i]) / 60; }
-  /** Se ha recuperado cuando vuelve a llevar buen ritmo, sin arrastrarse, medio segundo seguido. */
   private recover(s: Sim) {
-    const p = this.shove!, since = s.frame / 60 - p.t; if (p.told || since < 0.25) return;
-    let drag = false; for (const i of this.rig.noble) if (s.touch[i]) drag = true;
-    p.ok = !drag && this.speed > Math.max(0.4, p.speed * 0.6) ? p.ok + DT : 0;
-    if (p.ok >= 0.5) { p.told = true; const took = since - 0.5; this.say(took < 0.35 ? '¡Ni se inmuta!' : `¡Recuperado en ${metres(took)} s!`, 1500); }
-    else if (since > 3.5) { p.told = true; this.say(p.speed < 0.4 ? 'Todavía no sabe levantarse' : 'De esta no se levanta', 1500); }
+    const p = this.shove!; if (p.told) return; const took = p.watch.check(s, this.speed); if (took === null) return; p.told = true;
+    this.say(took < 0 ? p.watch.before < 0.4 ? 'Todavía no sabe levantarse' : 'De esta no se levanta' : took < 0.35 ? '¡Ni se inmuta!' : `¡Recuperado en ${metres(took)} s!`, 1500);
   }
   /** Generaciones de sesiones anteriores. */
   get base() { return this.past.gens; }

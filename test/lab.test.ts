@@ -5,6 +5,8 @@ import { HIDDEN, rig } from '../src/core/rig';
 import { Sim } from '../src/core/sim';
 import { sketch } from '../src/core/skeleton';
 import { WORLDS } from '../src/core/worlds';
+import { SIDES, TESTS, toughness } from '../src/core/tough';
+import { Evo } from '../src/core/evolve';
 import { importance } from '../src/train/probe';
 import { rand, randomGenes } from './util';
 
@@ -32,4 +34,12 @@ describe('apagar piezas', () => {
     const skeleton = sketch(EXAMPLES.Pollo)!.skeleton, a = importance({ skeleton, world: 'llano', genes }), m = new Uint8Array(r.IN + HIDDEN + r.J); m[r.IN + 5] = 1;
     expect(a.whole).toBe(end(null).center()[0]); expect(a.without[r.IN + 5]).toBe(Math.fround(end(m).center()[0]));
   });
+});
+
+describe('aguante', () => {
+  it('quien no anda no se mide, y quien anda aguanta mejor los empujones hacia delante que hacia atrás', () => {
+    const r = make('Perro'); expect(toughness(r, new Float32Array(r.genes), WORLDS.llano)).toBeNull();
+    const e = new Evo(r, WORLDS.llano, 48, rand(4)); for (let i = 0; i < 50; i++) e.next(); const h = toughness(r, e.pop[0].genes, WORLDS.llano)!;
+    expect(h.length).toBe(SIDES.length); for (const v of h) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(TESTS); } expect(h[3] + h[4]).toBeGreaterThanOrEqual(h[0] + h[1]); expect(toughness(r, e.pop[0].genes, WORLDS.llano)).toEqual(h);
+  }, 60000);
 });
