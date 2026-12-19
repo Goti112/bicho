@@ -31,8 +31,13 @@ export class Sim {
     return [a / total, b / total];
   }
 
-  /** Otro igual llevado hasta el mismo instante: como todo es exacto, sigue haciendo lo que este habría hecho. */
-  twin() { const t = new Sim(this.rig, this.genes, this.world); t.mute = this.mute; while (t.frame < this.frame) t.step(); return t; }
+  /** Una copia de este instante: como todo es exacto, sigue haciendo lo que este habría hecho. */
+  twin() {
+    const t = new Sim(this.rig, this.genes, this.world);
+    for (const k of ['x', 'y', 'px', 'py', 'target', 'angle', 'input', 'hidden', 'output', 'touch', 'impact'] as const) t[k].set(this[k]);
+    for (const k of ['frame', 'phase', 'tilt', 'dragging', 'effort', 'posture', 'lean'] as const) t[k] = this[k];
+    t.mute = this.mute; t.fallen = this.fallen; return t;
+  }
   /** Un empujón de (vx, vy) m/s en el punto dado: lo que está cerca se lo lleva más, y por eso también gira. Solo se usa en pantalla, nunca al entrenar. */
   push(at: readonly [number, number], vx: number, vy: number) {
     const R = this.rig.height * 0.8 + 0.1;

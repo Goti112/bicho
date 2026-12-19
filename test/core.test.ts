@@ -114,6 +114,6 @@ it('un empujón desplaza al bicho, sin romperlo, y quien no lo recibe corre igua
 it('el gemelo hace exactamente lo que habría hecho el bicho sin el empujón', () => {
   const r = rig(sketch(EXAMPLES.Pollo)!.skeleton)!, g = randomGenes(r, rand(9)); for (const w of Object.values(WORLDS)) {
     const a = new Sim(r, g, w), b = new Sim(r, g, w); for (let i = 0; i < 151; i++) { a.step(); b.step(); } const t = a.twin(); a.push(a.center(), -4, -1);
-    for (let i = 0; i < 300; i++) { a.step(); b.step(); t.step(); } expect([...t.x, ...t.y, ...t.hidden]).toEqual([...b.x, ...b.y, ...b.hidden]); expect([...a.x]).not.toEqual([...b.x]);
+    for (let i = 0; i < 300; i++) { a.step(); b.step(); t.step(); } expect(t).toEqual(b); expect([...a.x]).not.toEqual([...b.x]);
   }
 });
