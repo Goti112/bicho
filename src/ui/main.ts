@@ -69,7 +69,7 @@ function drawShove() {
   for (const [w, c] of [[11, '#04141bb0'], [5, '#ffd45e']] as const) { pen.strokeStyle = c; pen.lineWidth = w; pen.beginPath(); pen.moveTo(...a); pen.lineTo(...b); pen.moveTo(b[0] - Math.cos(t - 0.6) * r * 1.6, b[1] - Math.sin(t - 0.6) * r * 1.6); pen.lineTo(...b); pen.lineTo(b[0] - Math.cos(t + 0.6) * r * 1.6, b[1] - Math.sin(t + 0.6) * r * 1.6); pen.stroke(); }
   pen.restore();
 }
-canvas.addEventListener('pointerdown', e => { if (training() && !shove && !e.button && onCreature([e.clientX, e.clientY], e.pointerType === 'mouse' ? 0 : 0.25)) { stage!.aiming = true; shove = { id: e.pointerId, from: [e.clientX, e.clientY], to: [e.clientX, e.clientY] }; canvas.setPointerCapture(e.pointerId); } });
+canvas.addEventListener('pointerdown', e => { if (training() && !shove && !e.button && onCreature([e.clientX, e.clientY], e.pointerType === 'mouse' ? 0.15 : 0.25)) { stage!.aiming = true; shove = { id: e.pointerId, from: [e.clientX, e.clientY], to: [e.clientX, e.clientY] }; canvas.setPointerCapture(e.pointerId); } });
 canvas.addEventListener('pointermove', e => { if (shove?.id === e.pointerId) shove.to = [e.clientX, e.clientY]; else if (e.pointerType === 'mouse') canvas.style.cursor = training() && onCreature([e.clientX, e.clientY]) ? 'grab' : ''; });
 canvas.addEventListener('pointerup', e => { if (shove?.id !== e.pointerId) return; const { from } = shove; shove = null; if (stage) stage.aiming = false; sound.wake(); if (trainer && stage?.lead && stage.push(near(from), ...force(from, [e.clientX, e.clientY]))) pushed(); });
 canvas.addEventListener('pointercancel', e => { if (shove?.id === e.pointerId) { shove = null; if (stage) stage.aiming = false; } });
