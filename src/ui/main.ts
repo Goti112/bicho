@@ -224,7 +224,8 @@ function enter(world: WorldId) {
 }
 const TOGGLES = [['clones', 'clones'], ['first', 'first'], ['slow', 'slow']] as const;
 for (const [id, key] of TOGGLES) button(id).onclick = () => { if (stage) button(id).setAttribute('aria-pressed', String(stage.options[key] = !stage.options[key])); };
-button('push').onclick = () => { pushed(); const s = stage?.lead; if (s && !stage!.push(s.center(), -2.6, -1.6) && stage!.trial) say('En los experimentos no se empuja', 1300); };
+button('push').onclick = () => { pushed(); $('options').hidePopover?.(); // que se vea el golpe
+  const s = stage?.lead; if (s && !stage!.push(s.center(), -2.6, -1.6) && stage!.trial) say('En los experimentos no se empuja', 1300); };
 button('latest').onclick = () => stage?.next();
 button('sound').onclick = () => { const off = sound.toggle(); button('sound').setAttribute('aria-pressed', String(!off)); try { localStorage.setItem('bicho:mute', off ? '1' : '0'); } catch { /* sin almacenamiento */ } };
 button('sound').setAttribute('aria-pressed', String(!sound.muted));
@@ -427,7 +428,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 // sin menús emergentes propios (iOS 16 y anteriores): se abre y se cierra a mano
 if (!Reflect.has(HTMLElement.prototype, 'popover')) {
   const menu = $('options'), more = button('more'), show = (on: boolean) => { menu.classList.toggle('open', on); menu.hidden = !on; }; show(false);
-  document.addEventListener('click', e => { const t = e.target as Node; if (more.contains(t)) show(menu.hidden !== false); else if (!menu.contains(t)) show(false); });
+  document.addEventListener('click', e => { const t = e.target as Node; if (more.contains(t)) show(menu.hidden !== false); else if (!menu.contains(t) || t === button('push')) show(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
 }
 

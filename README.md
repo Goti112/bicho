@@ -11,6 +11,7 @@ Un círculo es un cuerpo y las líneas son patas. El dibujo se convierte en un e
 - **Entrenar** en cuatro mundos: Llano, Montaña, Hielo y Luna.
 - **Retocar** el cuerpo sin que olvide lo aprendido, y comparar con el de antes.
 - **Abrir el laboratorio:** ver el cerebro en directo, apagar neuronas o músculos, seguir la evolución y ver correr a sus antepasados.
+- **Empujarlo** con el dedo y ver si se levanta, qué le ha costado frente a su gemelo sin empujar y qué partes del cerebro han reaccionado.
 - **Retar** a alguien con un enlace que lleva dentro el bicho entero, o hacer un vídeo vertical con sonido.
 - **Jugar sin conexión** e instalarlo como aplicación, una vez publicado con https.
 
