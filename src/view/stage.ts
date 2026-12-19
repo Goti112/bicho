@@ -46,7 +46,7 @@ export class Stage {
     if (trial?.mute) this.lead.mute = trial.mute; this.experimenting = !!trial;
     this.ghost = trial ? new Sim(rig, trial.against, world) : this.foe ? new Sim(this.foe.rig, this.foe.genes, world) : rival ? new Sim(rival.rig, rival.genes, world) : genes === this.first ? null : new Sim(rig, this.first, world);
     this.clones = sample.filter(g => g !== genes).map(g => new Sim(rig, g, world));
-    this.shove = null; this.t = this.owed = this.top = this.speed = this.sad = 0; this.told = false; this.finish = this.clock = 0; this.length = debut && !this.past.gens ? 6 : ROUND;
+    this.shove = this.twin = this.react = null; this.t = this.owed = this.top = this.speed = this.sad = 0; this.told = false; this.finish = this.clock = 0; this.length = debut && !this.past.gens ? 6 : ROUND;
     this.x = this.where = this.lead.center()[0]; this.cam.x = this.x; this.cam.y = world.ground(this.x);
     this.say(trial ? trial.mute ? 'Cerebro tocado contra cerebro entero' : `Así corría en la generación ${trial.era}` : !debut ? `Generación ${this.gen}` : rival ? 'A ver qué tal con el retoque' : this.past.gens ? '¿Por dónde íbamos?' : seed ? 'Prueba con lo que ya sabía' : 'Acaba de nacer. No sabe ni que tiene patas.', debut ? 2600 : 1300);
     if (debut) this.sound.born();
@@ -85,6 +85,8 @@ export class Stage {
     this.record = this.mark; this.trial = { genes, against: this.trainer.best.genes, mute: null, era }; this.trialDelta = null; this.next();
   }
   /** Empujón en marcha: cuándo fue, a qué ritmo iba y desde cuándo vuelve a andar. La ronda ya no cuenta para nada. */
+  /** El mismo bicho en la misma ronda, pero sin el empujón, y cuánto se ha apartado de él cada pieza del cerebro en el segundo siguiente. */
+  twin: Sim | null = null; react: Float32Array | null = null;
   private shove: { t: number; speed: number; ok: number; told: boolean } | null = null; pushes = 0;
   get pushed() { return !!this.shove; }
   /** ¿Se puede empujar ahora? En los experimentos no: falsearía la comparación. */
@@ -93,13 +95,14 @@ export class Stage {
   aiming = false;
   push(at: readonly [number, number], vx: number, vy: number) {
     if (!this.pushable) return false;
-    const s = this.lead!, hard = Math.hypot(vx, vy); s.push(at, vx, vy); this.pushes++;
+    const s = this.lead!, hard = Math.hypot(vx, vy); this.twin ??= s.twin(); this.react = new Float32Array(s.rig.IN + s.hidden.length + s.rig.J); s.push(at, vx, vy); this.pushes++;
     this.shove = { t: s.frame / 60, speed: this.shove?.speed ?? this.speed, ok: 0, told: false };
     this.length = Math.max(this.length, Math.min(30, s.frame / 60 + 4)); // que dé tiempo a ver si se levanta
     this.finish = 0; this.sound.push(hard); const a = Math.atan2(vy, vx);
     for (let k = 0; k < 26 && this.bubbles.length < 260; k++) { const b = a + (Math.random() - 0.5) * 1.5, v = hard * (0.25 + Math.random() * 0.6); this.bubbles.push({ x: at[0], y: at[1], vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: 0.5 + Math.random() * 0.5, r: 0.012 + Math.random() * 0.026 }); }
     return true;
   }
+  private compare(a: Sim, b: Sim) { let k = 0; for (const [p, q] of [[a.input, b.input], [a.hidden, b.hidden], [a.output, b.output]]) for (let i = 0; i < p.length; i++) this.react![k++] += Math.abs(p[i] - q[i]) / 60; }
   /** Se ha recuperado cuando vuelve a llevar buen ritmo, sin arrastrarse, medio segundo seguido. */
   private recover(s: Sim) {
     const p = this.shove!, since = s.frame / 60 - p.t; if (p.told || since < 0.25) return;
@@ -111,7 +114,7 @@ export class Stage {
   /** Generaciones de sesiones anteriores. */
   get base() { return this.past.gens; }
   private close() {
-    if (this.shove) { if (this.shove.told) this.say('Con empujones no cuenta', 1300); return; }
+    if (this.shove) { const d = this.x - this.twin!.center()[0]; this.say(this.foe || Math.abs(d) < 0.05 ? 'Con empujones no cuenta' : `${d < 0 ? 'Le cuesta' : 'Le regala'} ${metres(Math.abs(d))} m. Esta no cuenta`, 1500); return; }
     if (this.trial && this.ghost) { this.trialDelta = this.x - this.ghost.center()[0]; this.say(`${metres(this.x)} m. ${this.trial.mute ? 'Entero' : 'El de ahora'}: ${metres(this.ghost.center()[0])} m`, 1400); return; }
     if (this.foe && this.ghost) {
       const d = this.foeDelta = this.x - this.ghost.center()[0], first = this.foeBest <= 0 && d > 0; this.foeBest = Math.max(this.foeBest, d);
@@ -127,7 +130,7 @@ export class Stage {
   }
   private tick() {
     const s = this.lead!;
-    s.step(); this.ghost?.step(); if (this.options.clones) for (const c of this.clones) c.step();
+    s.step(); this.ghost?.step(); this.twin?.step(); if (this.twin && s.frame / 60 - this.shove!.t < 1) this.compare(s, this.twin); if (this.options.clones) for (const c of this.clones) c.step();
     this.onTick?.(s);
     const [x] = s.center(); this.speed += ((x - this.where) / DT - this.speed) * 0.1; this.where = x;
     if (this.t < this.length) { this.x = x; this.t = s.frame / 60; if (!this.shove) this.top = Math.max(this.top, x); }
@@ -155,7 +158,10 @@ export class Stage {
     if (this.options.clones && !this.xray) r.herdOf(this.rig, this.clones.filter(c => seen(c.center()[0])).map((c, i) => ({ x: c.x, y: c.y, alpha: (c.fallen ? 0.045 : 0.1) + 0.05 * (i % 4) / 3 })), cam, r.palette.clone);
     const blink = time % 3.4 < 0.12 ? 0.05 : 1;
     const foe = this.trial ? null : this.foe;
-    if ((this.options.first || this.trial || foe) && this.ghost) {
+    if (this.twin && !foe) {
+      const g = this.twin, [gx, gy] = g.center();
+      if (seen(gx)) { r.creature(g.rig, g.x, g.y, cam, { blink, sad: 0, mouth: 0.4, lookX: 1, lookY: 0, skin: this.skin, alpha: 0.38 }); if (Math.abs(gx - lx) > this.rig.height * 0.8) labels.push({ x: gx, y: gy - g.rig.height * 0.6 - 0.12, text: 'sin empujón', color: '#ffffffd0', size: 15 }); }
+    } else if ((this.options.first || this.trial || foe) && this.ghost) {
       const g = this.ghost, [gx, gy] = g.center();
       if (seen(gx) || foe) { r.creature(g.rig, g.x, g.y, cam, { blink, sad: foe ? 0 : 0.9, mouth: foe ? 0.5 : 0.1, lookX: 1, lookY: 0, skin: foe ? foe.skin : PAST, alpha: foe ? 0.82 : 0.5 }); labels.push({ x: gx, y: gy - g.rig.height * 0.6 - 0.12, text: this.trial ? this.trial.mute ? 'cerebro entero' : 'el de ahora' : foe ? foe.name : this.rival ? 'antes del retoque' : 'primer intento', color: foe ? '#ffffff' : '#ffb3c2', size: foe ? 18 : 15, pin: !!foe }); }
     }

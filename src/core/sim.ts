@@ -31,6 +31,8 @@ export class Sim {
     return [a / total, b / total];
   }
 
+  /** Otro igual llevado hasta el mismo instante: como todo es exacto, sigue haciendo lo que este habría hecho. */
+  twin() { const t = new Sim(this.rig, this.genes, this.world); t.mute = this.mute; while (t.frame < this.frame) t.step(); return t; }
   /** Un empujón de (vx, vy) m/s en el punto dado: lo que está cerca se lo lleva más, y por eso también gira. Solo se usa en pantalla, nunca al entrenar. */
   push(at: readonly [number, number], vx: number, vy: number) {
     const R = this.rig.height * 0.8 + 0.1;

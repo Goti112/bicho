@@ -87,12 +87,14 @@ export class Lab {
     this.stage.inset = this.isOpen ? { right: side ? box.width : 0, bottom: side ? 0 : box.height } : { right: 0, bottom: 0 };
     this.stage.xray = this.isOpen && this.root.querySelector('#xray')!.getAttribute('aria-pressed') === 'true';
   }
-  private clear() { this.feet = []; this.muscles = []; this.speed = []; this.level = []; this.trail = []; this.push.fill(0); }
+  private calm: (Float32Array | null)[] = []; private hits: number[] = []; private seen = 0; // el gemelo sin empujón, y hace cuántos pasos fue cada golpe
+  private clear() { this.calm = []; this.hits = []; this.seen = this.stage?.pushes ?? 0; this.feet = []; this.muscles = []; this.speed = []; this.level = []; this.trail = []; this.push.fill(0); }
 
   // ───────── escuchar ─────────
   private listen(s: Sim) {
     const { rig } = s, limbs = this.body!.limbs, [x, y] = s.center();
     this.feet.push(Uint8Array.from(limbs, l => s.touch[l.ids[l.ids.length - 1]])); this.muscles.push(Float32Array.from(s.output));
+    const st = this.stage!; this.calm.push(st.twin ? Float32Array.from(st.twin.output) : null); if (this.calm.length > SPAN) this.calm.shift(); this.hits = this.hits.map(k => k + 1).filter(k => k < SPAN); if (st.pushes !== this.seen) { this.seen = st.pushes; this.hits.push(0); }
     this.speed.push(this.speed.length ? (x - this.lastX) * 60 : 0); this.lastX = x; this.level.push(s.tilt); this.trail.push([x, y]);
     for (const a of [this.feet, this.muscles, this.speed, this.level]) if (a.length > SPAN) a.shift(); if (this.trail.length > 90) this.trail.shift();
     for (let i = 0; i < rig.n; i++) this.push[i] = Math.max(this.push[i] * 0.86, Math.min(1, s.impact[i] * 60));
@@ -141,6 +143,7 @@ export class Lab {
       if (u >= 0 && this.muted(u)) { title = `${this.name(u)}: ${off > 1 ? `apagado, con ${off - 1} más` : 'apagado'}`; text = race; }
       else if (u >= 0) { title = this.name(u); text = this.explain(u); }
       else if (off) { title = off === 1 ? '1 pieza apagada' : `${off} piezas apagadas`; text = race; }
+      else if (s.react && s.react.some(v => v > 0.02)) { const v = s.react, all = Array.from(v, (_, i) => i).sort((a, b) => v[b] - v[a]).slice(0, 3).map(i => this.name(i)); title = 'Reaccionando al empujón'; text = `Lo que más ha cambiado frente a su gemelo sin empujar: ${lower(all[0])}, ${lower(all[1])} y ${lower(all[2])}.`; }
       else { title = `${(r.IN * HIDDEN + HIDDEN * r.J).toLocaleString('es-ES')} conexiones`; text = 'Toca una pieza para saber qué hace, y apágala a ver qué pasa. El anillo mide los metros que se pierden sin ella.'; }
       if (this.pinned >= 0) { const p = this.pinned; actions.push([this.muted(p) ? 'Encender' : 'Apagar', () => this.flip(p)]); }
       if (off) actions.push(['Encender todo', () => s.experiment(null)]);
@@ -257,14 +260,16 @@ export class Lab {
 
   private drawSteps(w: number, h: number) {
     const g = this.g, rows = this.body!.limbs.map((l, i) => ({ l, i, js: this.body!.joints.map((j, k) => j.limb === i ? k : -1).filter(k => k >= 0) })).filter(r => r.js.length), left = 78, right = w - 10, top = 26, bottom = h - 24, H = Math.min(96, (bottom - top) / rows.length), X = (k: number) => right - (this.muscles.length - 1 - k) / SPAN * (right - left);
-    this.text('Líneas: fuerza de cada músculo. Banda: la punta toca el suelo.', w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
+    this.text(this.stage!.twin ? 'Blanco: lo que haría la cadera sin el empujón.' : 'Líneas: fuerza de cada músculo. Banda: la punta toca el suelo.', w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
     const end = top + H * rows.length; for (let s = 0; s <= 5; s++) { const x = right - s / 5 * (right - left); g.fillStyle = GRID; g.fillRect(x, top, 1, end - top); this.text(s ? `−${s} s` : 'ahora', x, end + 12, 12, SOFT, s ? 'center' : 'right'); }
     rows.forEach(({ l, i, js }, r) => {
       const y = top + r * H, mid = y + (H - 14) / 2, amp = (H - 24) / 2, c = this.color(i); g.fillStyle = c; g.beginPath(); g.arc(6, mid, 5, 0, 7); g.fill(); this.text(l.name, 18, mid, 14, INK, 'left', 600);
       g.fillStyle = GRID; g.fillRect(left, mid, right - left, 1);
+      if (this.stage!.twin) { g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1.2; g.setLineDash([3, 4]); g.beginPath(); let on = false; this.calm.forEach((m, t) => { if (m) { if (on) g.lineTo(X(t), mid - m[js[0]] * amp); else g.moveTo(X(t), mid - m[js[0]] * amp); on = true; } }); g.stroke(); g.setLineDash([]); }
       js.forEach((j, k) => { g.strokeStyle = c; g.globalAlpha = k ? 0.6 : 1; g.lineWidth = k ? 1.5 : 2.5; if (k > 1) g.setLineDash([4, 4]); g.beginPath(); this.muscles.forEach((m, t) => g.lineTo(X(t), mid - m[j] * amp)); g.stroke(); g.setLineDash([]); }); g.globalAlpha = 1;
       g.fillStyle = c; let from = -1; for (let t = 0; t <= this.feet.length; t++) { const on = t < this.feet.length && this.feet[t][i]; if (on && from < 0) from = t; if (!on && from >= 0) { g.beginPath(); g.roundRect(X(from), y + H - 12, Math.max(3, X(t - 1) - X(from)), 7, 3); g.fill(); from = -1; } }
     });
+    for (const k of this.hits) { const x = X(this.muscles.length - 1 - k); g.fillStyle = '#ffd45e'; g.fillRect(x - 1, top, 2, end - top); this.text('empujón', Math.max(left + 28, Math.min(right - 28, x)), top - 6, 12, '#ffd45e', 'center', 600); }
     const m = this.mouse; if (m && m.x > left && m.x < right && m.y > top && m.y < end) {
       const k = this.muscles.length - 1 - Math.round((right - m.x) / (right - left) * SPAN), row = rows[Math.floor((m.y - top) / H)]; g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(m.x, top, 1, end - top);
       if (k >= 0 && row) this.tip([`${row.l.name}, hace ${num((this.muscles.length - 1 - k) / 60)} s`, ...row.js.map(j => `${this.body!.joints[j].name.split(' · ')[0]}: ${signed(this.muscles[k][j])}`), this.feet[k][row.i] ? 'Tocando el suelo' : 'En el aire'], m.x, m.y, w, h);
