@@ -55,8 +55,12 @@ const nodePx = (i: number): Pt => { const { skeleton: s, view: v } = made!; retu
 
 // ───────── empujar al bicho ─────────
 let shove: { id: number; from: Pt; to: Pt } | null = null; // el gesto en marcha: se tira del bicho y sale disparado hacia ahí
+let hinted = false; try { hinted = localStorage.getItem('bicho:push') === '1'; } catch { /* sin almacenamiento */ }
+/** Una vez por visita, cuando ya anda, se cuenta que se le puede empujar; quien ya lo ha hecho no lo vuelve a ver. */
+function hint() { if (hinted || !trainer || !stage?.pushable || stage.foe || stage.record < 4 || stage.x < 3 || $('shout').classList.contains('on')) return; hinted = true; say('Tira de él para empujarlo', 2600); }
+function pushed() { hinted = true; try { localStorage.setItem('bicho:push', '1'); } catch { /* sin almacenamiento */ } }
 const toWorld = (p: Pt): Pt => { const c = stage!.camera(renderer.width, renderer.height); return [(p[0] - c.ax) / c.scale + c.x, (p[1] - c.ay) / c.scale + c.y]; };
-const onCreature = (p: Pt) => { if (!trainer || !body || !stage?.pushable) return false; const s = stage.lead!, [x, y] = toWorld(p), near = body.height * 0.35 + 0.2; for (let i = 0; i < body.n; i++) if (Math.hypot(s.x[i] - x, s.y[i] - y) < near) return true; return false; };
+const onCreature = (p: Pt, extra = 0) => { if (!trainer || !body || !stage?.pushable) return false; const s = stage.lead!, [x, y] = toWorld(p), near = body.height * 0.35 + 0.2 + extra; for (let i = 0; i < body.n; i++) if (Math.hypot(s.x[i] - x, s.y[i] - y) < near) return true; return false; };
 /** Cuánto y hacia dónde: según lo que se arrastre; un toque suelto empuja hacia atrás. */
 function force(from: Pt, to: Pt): Pt { const dx = to[0] - from[0], dy = to[1] - from[1], d = Math.hypot(dx, dy); if (d < 12) return [-2.6, -1.6]; const v = Math.min(6, 1.5 + d / 32); return [dx / d * v, dy / d * v]; }
 function drawShove() {
@@ -65,10 +69,10 @@ function drawShove() {
   for (const [w, c] of [[11, '#04141bb0'], [5, '#ffd45e']] as const) { pen.strokeStyle = c; pen.lineWidth = w; pen.beginPath(); pen.moveTo(...a); pen.lineTo(...b); pen.moveTo(b[0] - Math.cos(t - 0.6) * r * 1.6, b[1] - Math.sin(t - 0.6) * r * 1.6); pen.lineTo(...b); pen.lineTo(b[0] - Math.cos(t + 0.6) * r * 1.6, b[1] - Math.sin(t + 0.6) * r * 1.6); pen.stroke(); }
   pen.restore();
 }
-canvas.addEventListener('pointerdown', e => { if (training() && !shove && !e.button && onCreature([e.clientX, e.clientY])) { shove = { id: e.pointerId, from: [e.clientX, e.clientY], to: [e.clientX, e.clientY] }; canvas.setPointerCapture(e.pointerId); } });
+canvas.addEventListener('pointerdown', e => { if (training() && !shove && !e.button && onCreature([e.clientX, e.clientY], e.pointerType === 'mouse' ? 0 : 0.25)) { stage!.aiming = true; shove = { id: e.pointerId, from: [e.clientX, e.clientY], to: [e.clientX, e.clientY] }; canvas.setPointerCapture(e.pointerId); } });
 canvas.addEventListener('pointermove', e => { if (shove?.id === e.pointerId) shove.to = [e.clientX, e.clientY]; else if (e.pointerType === 'mouse') canvas.style.cursor = training() && onCreature([e.clientX, e.clientY]) ? 'grab' : ''; });
-canvas.addEventListener('pointerup', e => { if (shove?.id !== e.pointerId) return; const { from } = shove; shove = null; sound.wake(); if (trainer && stage?.lead) stage.push(near(from), ...force(from, [e.clientX, e.clientY])); });
-canvas.addEventListener('pointercancel', e => { if (shove?.id === e.pointerId) shove = null; });
+canvas.addEventListener('pointerup', e => { if (shove?.id !== e.pointerId) return; const { from } = shove; shove = null; if (stage) stage.aiming = false; sound.wake(); if (trainer && stage?.lead && stage.push(near(from), ...force(from, [e.clientX, e.clientY]))) pushed(); });
+canvas.addEventListener('pointercancel', e => { if (shove?.id === e.pointerId) { shove = null; if (stage) stage.aiming = false; } });
 /** El bicho se ha movido desde que se le tocó: el golpe va a su punto más cercano. */
 function near(p: Pt): Pt { const s = stage!.lead!, [x, y] = toWorld(p); let b = 0; for (let i = 1; i < body!.n; i++) if (Math.hypot(s.x[i] - x, s.y[i] - y) < Math.hypot(s.x[b] - x, s.y[b] - y)) b = i; return [s.x[b], s.y[b]]; }
 
@@ -220,7 +224,7 @@ function enter(world: WorldId) {
 }
 const TOGGLES = [['clones', 'clones'], ['first', 'first'], ['slow', 'slow']] as const;
 for (const [id, key] of TOGGLES) button(id).onclick = () => { if (stage) button(id).setAttribute('aria-pressed', String(stage.options[key] = !stage.options[key])); };
-button('push').onclick = () => { const s = stage?.lead; if (s && !stage!.push(s.center(), -2.6, -1.6) && stage!.trial) say('En los experimentos no se empuja', 1300); };
+button('push').onclick = () => { pushed(); const s = stage?.lead; if (s && !stage!.push(s.center(), -2.6, -1.6) && stage!.trial) say('En los experimentos no se empuja', 1300); };
 button('latest').onclick = () => stage?.next();
 button('sound').onclick = () => { const off = sound.toggle(); button('sound').setAttribute('aria-pressed', String(!off)); try { localStorage.setItem('bicho:mute', off ? '1' : '0'); } catch { /* sin almacenamiento */ } };
 button('sound').setAttribute('aria-pressed', String(!sound.muted));
@@ -395,7 +399,7 @@ function frame(ms: number) {
     stage.update(dt); drawLabels(pen, stage.draw(renderer, time), stage, renderer.width, renderer.height); lab.overlay(pen, stage.camera(renderer.width, renderer.height)); drawShove(); lab.draw(time, dt);
     if (++frames % 3 === 0) {
       $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = !trainer ? `${stage.gen.toLocaleString('es-ES')} generaciones entrenando` : stage.lead ? `Generación ${stage.gen} · ${trainer.tries.toLocaleString('es-ES')} intentos` : 'Naciendo…';
-      button('dare').disabled = !stage.lead; if (trainer) drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (trainer && stage.lead && !lab.isOpen) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card();
+      button('dare').disabled = !stage.lead; if (trainer) drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (trainer && stage.lead && !lab.isOpen) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card(); hint();
     }
   } else drawSketch(time);
   requestAnimationFrame(frame);

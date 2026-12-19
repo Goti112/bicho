@@ -57,8 +57,8 @@ export class Stage {
     if (!this.lead) { if (this.trainer.ready) this.next(); return; }
     this.clock += dt;
     // al acabar, la marca se queda clavada y el bicho sigue a cámara lenta
-    if (this.t >= this.length) { if (!this.finish) this.close(); this.finish += dt; }
-    this.owed += dt * (this.finish ? 0.12 : this.options.slow ? 0.25 : 1);
+    if (this.t >= this.length) { if (!this.finish) this.close(); if (!this.aiming) this.finish += dt; }
+    this.owed += dt * (this.finish || this.aiming ? 0.12 : this.options.slow ? 0.25 : 1);
     for (let n = 0; this.owed >= DT; n++) {
       if (n === 4) { this.owed = 0; break; } // si el equipo no llega, va más lento en vez de atragantarse
       this.owed -= DT; this.tick();
@@ -88,13 +88,15 @@ export class Stage {
   private shove: { t: number; speed: number; ok: number; told: boolean } | null = null; pushes = 0;
   get pushed() { return !!this.shove; }
   /** ¿Se puede empujar ahora? En los experimentos no: falsearía la comparación. */
-  get pushable() { return !!this.lead && !this.trial && !this.finish; }
+  get pushable() { return !!this.lead && !this.trial; }
+  /** Mientras se apunta, el tiempo va despacio. */
+  aiming = false;
   push(at: readonly [number, number], vx: number, vy: number) {
     if (!this.pushable) return false;
     const s = this.lead!, hard = Math.hypot(vx, vy); s.push(at, vx, vy); this.pushes++;
     this.shove = { t: s.frame / 60, speed: this.shove?.speed ?? this.speed, ok: 0, told: false };
     this.length = Math.max(this.length, Math.min(30, s.frame / 60 + 4)); // que dé tiempo a ver si se levanta
-    this.sound.push(hard); const a = Math.atan2(vy, vx);
+    this.finish = 0; this.sound.push(hard); const a = Math.atan2(vy, vx);
     for (let k = 0; k < 26 && this.bubbles.length < 260; k++) { const b = a + (Math.random() - 0.5) * 1.5, v = hard * (0.25 + Math.random() * 0.6); this.bubbles.push({ x: at[0], y: at[1], vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: 0.5 + Math.random() * 0.5, r: 0.012 + Math.random() * 0.026 }); }
     return true;
   }
