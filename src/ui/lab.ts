@@ -265,15 +265,16 @@ export class Lab {
   }
 
   private drawSteps(w: number, h: number) {
-    const g = this.g, rows = this.body!.limbs.map((l, i) => ({ l, i, js: this.body!.joints.map((j, k) => j.limb === i ? k : -1).filter(k => k >= 0) })).filter(r => r.js.length), left = 78, right = w - 10, top = 26, bottom = h - 24, H = Math.min(96, (bottom - top) / rows.length), X = (k: number) => right - (this.muscles.length - 1 - k) / SPAN * (right - left);
+    const g = this.g, rows = this.body!.limbs.map((l, i) => ({ l, i, js: this.body!.joints.map((j, k) => j.limb === i ? k : -1).filter(k => k >= 0) })).filter(r => r.js.length), left = 78, right = w - 10, top = 26, bottom = h - 24, H = Math.min(96, (bottom - top) / rows.length), band = H < 56 ? 4 : 7, X = (k: number) => right - (this.muscles.length - 1 - k) / SPAN * (right - left);
     this.text(this.stage!.twin ? 'Blanco: lo que haría la cadera sin el empujón.' : 'Líneas: fuerza de cada músculo. Banda: la punta toca el suelo.', w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
     const end = top + H * rows.length; for (let s = 0; s <= 5; s++) { const x = right - s / 5 * (right - left); g.fillStyle = GRID; g.fillRect(x, top, 1, end - top); this.text(s ? `−${s} s` : 'ahora', x, end + 12, 12, SOFT, s ? 'center' : 'right'); }
     rows.forEach(({ l, i, js }, r) => {
-      const y = top + r * H, mid = y + (H - 14) / 2, amp = (H - 24) / 2, c = this.color(i); g.fillStyle = c; g.beginPath(); g.arc(6, mid, 5, 0, 7); g.fill(); this.text(l.name, 18, mid, 14, INK, 'left', 600);
+      const y = top + r * H, mid = y + (H - band * 2) / 2, amp = (H - band * 2 - (H < 56 ? 3 : 10)) / 2, // con poco sitio, la banda del suelo adelgaza y las líneas aprovechan casi toda la fila
+         c = this.color(i); g.fillStyle = c; g.beginPath(); g.arc(6, mid, 5, 0, 7); g.fill(); this.text(l.name, 18, mid, 14, INK, 'left', 600);
       g.fillStyle = GRID; g.fillRect(left, mid, right - left, 1);
       if (this.stage!.twin) { g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1.2; g.setLineDash([3, 4]); g.beginPath(); let on = false; this.calm.forEach((m, t) => { if (m) { if (on) g.lineTo(X(t), mid - m[js[0]] * amp); else g.moveTo(X(t), mid - m[js[0]] * amp); on = true; } }); g.stroke(); g.setLineDash([]); }
       js.forEach((j, k) => { g.strokeStyle = c; g.globalAlpha = k ? 0.6 : 1; g.lineWidth = k ? 1.5 : 2.5; if (k > 1) g.setLineDash([4, 4]); g.beginPath(); this.muscles.forEach((m, t) => g.lineTo(X(t), mid - m[j] * amp)); g.stroke(); g.setLineDash([]); }); g.globalAlpha = 1;
-      g.fillStyle = c; let from = -1; for (let t = 0; t <= this.feet.length; t++) { const on = t < this.feet.length && this.feet[t][i]; if (on && from < 0) from = t; if (!on && from >= 0) { g.beginPath(); g.roundRect(X(from), y + H - 12, Math.max(3, X(t - 1) - X(from)), 7, 3); g.fill(); from = -1; } }
+      g.fillStyle = c; let from = -1; for (let t = 0; t <= this.feet.length; t++) { const on = t < this.feet.length && this.feet[t][i]; if (on && from < 0) from = t; if (!on && from >= 0) { g.beginPath(); g.roundRect(X(from), y + H - band * 1.7, Math.max(3, X(t - 1) - X(from)), band, band / 2); g.fill(); from = -1; } }
     });
     for (const k of this.hits) { const x = X(this.muscles.length - 1 - k); g.fillStyle = '#ffd45e'; g.fillRect(x - 1, top, 2, end - top); this.text('empujón', Math.max(left + 28, Math.min(right - 28, x)), top - 6, 12, '#ffd45e', 'center', 600); }
     const m = this.mouse; if (m && m.x > left && m.x < right && m.y > top && m.y < end) {
