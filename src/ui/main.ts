@@ -426,6 +426,8 @@ try { if (sessionStorage.getItem(RESUME)) { sessionStorage.removeItem(RESUME); i
 // en local solo si se pide (?sw), para no dejar una copia vieja pegada a ese puerto
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search === '?sw')) void navigator.serviceWorker.register('/sw.js').catch(() => { /* sin copia local, pero se juega igual */ });
 
+// iOS 15 no sabe dibujar rectángulos redondeados: se quedan con esquinas
+if (!Reflect.has(CanvasRenderingContext2D.prototype, 'roundRect')) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h) { this.rect(x!, y!, w!, h!); };
 // sin menús emergentes propios (iOS 16 y anteriores): se abre y se cierra a mano
 if (!Reflect.has(HTMLElement.prototype, 'popover')) {
   const menu = $('options'), more = button('more'), show = (on: boolean) => { menu.classList.toggle('open', on); menu.hidden = !on; }; show(false);

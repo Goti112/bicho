@@ -7,6 +7,7 @@ const env = (globalThis as unknown as { process: { env: Record<string, string | 
 const site = env.SITE_URL ?? (env.VERCEL_PROJECT_PRODUCTION_URL && `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`);
 
 export default defineConfig({
+  build: { target: ['es2022', 'safari15.4'], cssTarget: 'safari15.4' }, // con lo que trae Vite, los estilos de móvil no valen por debajo de iOS 16.4
   plugins: [{ // WhatsApp y compañía solo enseñan la portada si su dirección está completa
     name: 'portada', apply: 'build',
     transformIndexHtml: html => site ? html.replace('content="/portada.jpg"', `content="${site.replace(/\/$/, '')}/portada.jpg"`) : html,
