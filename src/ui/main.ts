@@ -242,6 +242,7 @@ function card() {
     text = `${d.name} te reta en ${PLACE[d.world]}: ${metres(d.mark)} m en 10 segundos.`;
     actions.push(['Ahora no', () => { endDuel(); if (open) { toDraw(); load(open); } else blank(); }]); if (all.length) actions.push(['Elegir uno mío', showMine]); actions.push(['Dibujar un rival', () => { sound.wake(); keepDuel(); blank(); }]);
   } else if (!open) return;
+  else if (trainer.blocked) text = 'Aquí el navegador no deja entrenar. Prueba a abrir el juego en otra pestaña o en otro navegador.';
   else if (trainer.broken) { text = 'Hay que volver a cargar la página para seguir entrenando.'; actions.push(['Volver a cargar', () => { remember(); try { sessionStorage.setItem(RESUME, '1'); } catch { /* sin almacenamiento */ } location.reload(); }]); }
   else if (stage.foe && duel) {
     const n = duel.name, d = stage.foeDelta, best = stage.foeBest; up = best > 0;

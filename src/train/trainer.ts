@@ -14,6 +14,8 @@ export class Trainer {
   readonly champions: Champion[] = [];
   /** Un hilo no ha arrancado o se ha roto: casi siempre, porque han publicado otra versión con esta abierta. */
   broken = false;
+  /** El navegador no deja ni empezar a entrenar (página incrustada sin permisos, por ejemplo). */
+  blocked = false;
   asleep = false; private step = -1e9; private lastGain = 0; private wanted = true;
   private workers: Worker[] = []; private last: (Report | undefined)[] = [];
   /** Familias de los que han ido de visita a otro grupo: sus descendientes empiezan ahí. */
@@ -30,7 +32,7 @@ export class Trainer {
     const cores = navigator.hardwareConcurrency || 4, touch = matchMedia('(pointer: coarse)').matches;
     const count = Math.max(1, Math.min(touch ? 3 : 8, cores - 2));
     for (let i = 0; i < count; i++) {
-      const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+      let w: Worker; try { w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }); } catch { this.blocked = true; break; }
       w.onmessage = (e: MessageEvent<Report>) => this.receive(i, e.data);
       w.onerror = () => { this.broken = true; };
       this.workers.push(w);
