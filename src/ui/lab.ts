@@ -105,12 +105,12 @@ export class Lab {
   private ask() {
     const s = this.stage, genes = s?.trial?.genes ?? s?.lead?.genes; if (!this.isOpen || !s || !genes || genes === this.askedFor) return;
     if (!this.probe) { this.probe = new Worker(new URL('../train/probe.ts', import.meta.url), { type: 'module' }); this.probe.onmessage = (e: MessageEvent<Answer>) => { if (e.data.id === this.asked) this.answer = e.data; }; }
-    this.askedFor = genes; this.probe.postMessage({ id: ++this.asked, skeleton: this.skeleton!, world: s.world, genes } satisfies Ask);
+    this.askedFor = genes; this.probe.postMessage({ id: ++this.asked, skeleton: this.skeleton!, world: s.world, genes, old: s.rival } satisfies Ask);
   }
   /** Cuántos empujones aguanta y por dónde flojea, medido en segundo plano. */
   private grit() {
-    if (!this.answer) return ' Midiendo cuánto aguanta…'; const h = this.answer.held; if (!h) return ''; const sum = h.reduce((p, q) => p + q, 0), low = Math.min(...h);
-    return ` Aguanta ${sum} de ${h.length * TESTS} empujones${low === TESTS ? ': no hay quien lo tumbe.' : sum ? `; lo que peor lleva es que lo empujen ${SIDES[h.indexOf(low)][0]}.` : '.'}`;
+    if (!this.answer) return ' Midiendo cuánto aguanta…'; const h = this.answer.held; if (!h) return ''; const add = (a: number[]) => a.reduce((p, q) => p + q, 0), was = this.stage!.rival && this.answer.before, sum = add(h), low = Math.min(...h);
+    return ` Aguanta ${sum} de ${h.length * TESTS} empujones${was ? ` (antes del retoque, ${add(was)})` : ''}${low === TESTS ? ': no hay quien lo tumbe.' : sum ? `; lo que peor lleva es que lo empujen ${SIDES[h.indexOf(low)][0]}.` : '.'}`;
   }
   private loss(u: number) { return this.answer ? this.answer.whole - this.answer.without[u] : null; }
   private muted(u: number) { return !!this.stage?.trial?.mute?.[u]; }
