@@ -272,7 +272,7 @@ function dare() {
   const known = open.memories[stage.world]?.mind, all = [...trainer.champions.map(c => c.genes), ...(known ? [known] : [])]; if (!all.length) return;
   const world = stage.world, skeleton = open.skeleton, best = all.map(genes => ({ genes, d: race({ skeleton, genes, world }) })).reduce((a, b) => b.d > a.d ? b : a);
   const link = `${location.origin}${location.pathname}#r=${encode({ skeleton, genes: best.genes, world, name: open.name, skin: Object.keys(SKINS).indexOf(open.skin), gens: base + trainer.gen })}`;
-  const title = `${open.name} hace ${metres(best.d)} m en ${PLACE[world]}`; $('share-title').textContent = title; $<HTMLInputElement>('share-link').value = link; $('share-note').hidden = !['localhost', '127.0.0.1'].includes(location.hostname);
+  const title = `${open.name} hace ${metres(best.d)} m en ${PLACE[world]}`; $('share-title').textContent = title; $<HTMLInputElement>('share-link').value = link; $('share-note').hidden = top === self && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname); // en casa o dentro de otra página, el enlace no le abre a nadie más
   button('share-copy').textContent = 'Copiar enlace'; button('share-send').hidden = !navigator.share;
   button('share-send').onclick = () => { navigator.share({ title: 'Bicho', text: `${title}. ¿Le ganas?`, url: link }).catch(() => { /* ha cerrado el menú */ }); };
   shareBox.showModal(); button('share-copy').focus();
