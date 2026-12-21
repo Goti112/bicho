@@ -2,6 +2,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#04141f;color:var(--ink);font:500 16px/1.35 "Fredoka Variable",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
 p,h1,figure,fieldset{margin:0;padding:0;border:0}
+button,label{touch-action:manipulation} /* sin zoom al tocar dos veces seguidas */
 body>canvas{position:fixed;inset:0;width:100%;height:100%}
 #gl{touch-action:none}#over{pointer-events:none}
 [data-screen=draw] #gl{cursor:crosshair}[data-screen=draw].tweak #gl{cursor:grab}
