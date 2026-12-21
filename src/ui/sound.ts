@@ -12,10 +12,10 @@ export class Sound {
   wake() {
     if (this.muted) return;
     if (!this.ctx) try { this.plug(new AudioContext()); } catch { return; }
-    void this.live?.resume();
+    if (this.live?.state !== 'running') this.live?.resume().catch(() => { /* al próximo toque */ });
   }
   toggle() { this.muted = !this.muted; if (this.muted) void this.live?.suspend(); else this.wake(); return this.muted; }
-  rest(hidden: boolean) { if (hidden) void this.live?.suspend(); else if (!this.muted) void this.live?.resume(); }
+  rest(hidden: boolean) { if (hidden) void this.live?.suspend(); else if (!this.muted) this.live?.resume().catch(() => { /* Safari pide un toque: ver wake */ }); }
   private note(type: OscillatorType, from: number, to: number, volume: number, length: number, delay = 0) {
     const c = this.ctx, start = this.now(); if (!c || this.muted || start === null) return;
     const t = start + delay, o = c.createOscillator(), g = c.createGain(); o.type = type;

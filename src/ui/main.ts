@@ -341,6 +341,7 @@ function challenged(): boolean {
   renderer.setWorld(d.world); document.body.dataset.screen = 'watch'; $('who').textContent = d.name; $('shout').classList.remove('on'); return true;
 }
 addEventListener('hashchange', challenged);
+document.addEventListener('click', () => sound.wake(), true); // Safari corta el sonido al cambiar de app: cualquier toque lo recupera
 document.addEventListener('visibilitychange', () => { trainer?.run(!document.hidden); sound.rest(document.hidden); if (document.hidden) remember(); });
 addEventListener('pagehide', remember); setInterval(() => { if (trainer) remember(); }, 5000);
 
