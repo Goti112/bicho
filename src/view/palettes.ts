@@ -23,5 +23,10 @@ export const SKINS: Record<SkinId, Skin> = {
   uva: skin('Uva', '#9a63f0', '#e6ccff', '#ff8fb0'),
   cielo: skin('Cielo', '#3f97f5', '#c4e6ff', '#ffc46b'),
 };
+/** Un tono intermedio entre dos: t = 0 es a, t = 1 es b. */
+export function between(a: Skin, b: Skin, t: number): Skin {
+  const mix = (p: RGB, q: RGB) => p.map((v, i) => v * (1 - t) + q[i] * t) as RGB, c = [1, 3, 5].map(i => { const p = parseInt(a.css.slice(i, i + 2), 16), q = parseInt(b.css.slice(i, i + 2), 16); return Math.round(p + (q - p) * t).toString(16).padStart(2, '0'); });
+  return { name: b.name, css: `#${c.join('')}`, flesh: mix(a.flesh, b.flesh), edge: mix(a.edge, b.edge), warm: mix(a.warm, b.warm) };
+}
 /** El primer intento: gris rosado, para que nunca se confunda con el bicho de ahora. */
 export const PAST: Skin = skin('Antes', '#b06a78', '#e0a8b2', '#8a4a58');

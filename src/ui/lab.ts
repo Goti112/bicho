@@ -37,6 +37,8 @@ export class Lab {
   private probe: Worker | null = null; private asked = 0; private answer: Answer | null = null; private askedFor: Float32Array | null = null;
   private genes: Float32Array | null = null; private flash = new Float32Array(0); private info = ''; private readonly canvas: HTMLCanvasElement; private readonly g: CanvasRenderingContext2D;
 
+  /** Llevar la carrera de los antepasados a pantalla completa. */
+  onFamily: (() => void) | null = null;
   constructor(private readonly root: HTMLElement, private readonly onToggle: (open: boolean) => void) {
     this.canvas = root.querySelector('canvas')!; this.g = this.canvas.getContext('2d')!;
     const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role=tab]')];
@@ -167,6 +169,7 @@ export class Lab {
       } else {
         const n = (q: Kin['kind']) => l.filter(a => a.kind === q).length, hops = l.filter((a, j) => j && a.group !== l[j - 1].group).length;
         const lost = l.reduce((a, b) => a + (b.gap ?? 0), 0); title = plural(l.length + lost, 'generación de familia', 'generaciones de familia').replace(/^1 .*/, 'El primero de su familia'); const parts = [[n('cambio'), 'mutación', 'mutaciones'], [n('cruce'), 'cruce', 'cruces'], [hops, 'mudanza de grupo', 'mudanzas de grupo']].filter(q => q[0]).map(q => plural(...q as [number, string, string]));
+        if (l.length > 1 && this.onFamily) actions.push(['Carrera de todos', this.onFamily]);
         text = lost ? `Aquí están los ${l.length} que más cambiaron la marca. Toca a uno para conocerlo.` : `${parts.length ? `${parts.join(', ').replace(/, ([^,]*)$/, ' y $1')} hasta el de ahora. ` : ''}Toca a un antepasado para conocerlo.`;
       }
       if (past) actions.push(['Volver al de ahora', () => s.experiment(null)]);

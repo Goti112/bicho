@@ -41,6 +41,8 @@ export class Derby {
       labels.push({ x, y: y - of.rig.height * 0.7 - 0.12, text: of.name, color: '#ffffff', size: 16 });
     });
     r.end();
+    // si dos nombres se pisan, se queda el de quien va delante
+    for (let i = labels.length - 2; i >= 0; i--) if (labels.slice(i + 1).some(o => Math.abs(o.x - labels[i].x) * cam.scale < (o.text.length + labels[i].text.length) * 4.6 + 8 && Math.abs(o.y - labels[i].y) * cam.scale < 20)) labels.splice(i, 1);
     for (let m = Math.ceil(this.cam.x - half); m < this.cam.x + half; m++) labels.push({ x: m, y: ground.ground(m), text: m % 5 ? '' : `${m} m`, color: '#ffffffb0', size: 16, tick: m % 5 ? 6 : 12 });
     return labels;
   }

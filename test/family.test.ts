@@ -36,3 +36,9 @@ it('al seguir otro día, la familia continúa donde estaba', () => {
   for (let i = 0; i < 12; i++) report(); const l = t.best!.line; expect(l.slice(0, past.length)).toEqual(past); expect(l.length).toBeGreaterThan(past.length);
   expect(l.slice(1).every(k => k.kind !== 'guardado' && k.kind !== 'azar')).toBe(true); l.forEach((k, i) => { if (i) expect(k.changed).toBe([...k.genes].filter((v, q) => v !== l[i - 1].genes[q]).length); }); vi.unstubAllGlobals();
 });
+
+it('los colores de la carrera van del primer intento al de ahora, sin repetirse', async () => {
+  const { between, PAST, SKINS } = await import('../src/view/palettes'); for (const s of Object.values(SKINS)) {
+    const c = Array.from({ length: 6 }, (_, k) => between(PAST, s, k / 5)); expect(c[0].css).toBe(PAST.css); expect(c[5].css).toBe(s.css); expect(c[5].flesh).toEqual(s.flesh); expect(new Set(c.map(x => x.css)).size).toBe(6);
+  }
+});

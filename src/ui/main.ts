@@ -6,7 +6,7 @@ import { rig, type Rig } from '../core/rig';
 import { sketch, type Edit, type Pt, type Sketch } from '../core/skeleton';
 import { WORLDS, type WorldId } from '../core/worlds';
 import { Trainer } from '../train/trainer';
-import { SKINS, type SkinId } from '../view/palettes';
+import { between, PAST, SKINS, type SkinId } from '../view/palettes';
 import { Renderer } from '../view/renderer';
 import { metres, versus, Stage, type Foe } from '../view/stage';
 import { kinship, merge, mark, restore, revert, store, tweak, type Creature, type Kinship } from './creatures';
@@ -17,7 +17,7 @@ import { Lab } from './lab';
 import { fillList } from './list';
 import { drawBrain, drawGraph } from './panels';
 import { Sound } from './sound';
-import { thin } from './family';
+import { milestones, thin } from './family';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
@@ -313,7 +313,16 @@ function startDerby(world: WorldId) {
     const r = rig(c.skeleton), m = c.memories[world] ?? c.memories[c.world] ?? Object.values(c.memories)[0]; if (!r || !m) return [];
     const id = taken.has(c.skin) ? ids.find(s => !taken.has(s))! : c.skin; taken.add(id); return [{ name: c.name, rig: r, genes: m.mind, skin: SKINS[id] }];
   });
-  if (list.length < 2) return;
+  if (list.length > 1) runDerby(world, list, false);
+}
+/** El bicho de ahora contra los antepasados que marcaron su historia, del primero al último. */
+function startFamily() {
+  if (!open || !body || !trainer?.best || !stage) return; const line = trainer.best.line, picks = milestones(line, 6), now = SKINS[skin], name = open.name, r = body; if (picks.length < 2) return;
+  runDerby(stage.world, picks.map((i, k): Entrant => ({ name: i === line.length - 1 ? name : `Generación ${line[i].gen + base}`, rig: r, genes: line[i].genes, skin: between(PAST, now, k / (picks.length - 1)) })), true);
+}
+let cast: Entrant[] | null = null; // los antepasados que corren: se guardan para repetir
+function runDerby(world: WorldId, list: Entrant[], family: boolean) {
+  cast = family ? list : null; $('derby-switch').hidden = family; // solo aprendieron a correr en este mundo
   lab.close(); leave(); derby = new Derby(world, list); renderer.setWorld(world); document.body.dataset.screen = 'derby'; $('shout').classList.remove('on');
   for (const b of $('derby-switch').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.world === world));
   rows = new Map(derby.ranking().map(p => { const li = document.createElement('li'), dot = document.createElement('i'), name = document.createElement('b'), x = document.createElement('span'); dot.style.background = p.css; name.textContent = p.name; li.append(dot, name, x); return [p.css, li]; }));
@@ -327,7 +336,8 @@ for (const w of Object.values(WORLDS)) { const b = document.createElement('butto
 button('race-all').onclick = () => { sound.wake(); mine.close(); startDerby(home()); };
 /** Donde más bichos han entrenado. */
 const home = () => (Object.keys(WORLDS) as WorldId[]).map(w => ({ w, n: racers().filter(c => c.memories[w]).length + (stage?.world === w ? 0.5 : 0) })).reduce((a, b) => b.n > a.n ? b : a).w;
-button('derby-again').onclick = () => { if (derby) startDerby(derby.world); };
+button('derby-again').onclick = () => { if (!derby) return; if (cast) runDerby(derby.world, cast, true); else startDerby(derby.world); };
+lab.onFamily = startFamily;
 button('derby-close').onclick = () => { if (open) play(open); else blank(); };
 
 /** Al abrir un enlace, primero se ve correr al rival. */
@@ -444,7 +454,7 @@ const FIRST: Record<string, string[]> = { draw: ['#alive', '#undo', '#examples b
 /** Al cambiar de pantalla, lo que tenía el foco desaparece: pasa a la acción principal de la nueva. */
 new MutationObserver(() => requestAnimationFrame(() => {
   const screen = document.body.dataset.screen!, name = $('who').textContent;
-  $('gl').setAttribute('aria-label', screen === 'draw' ? 'Lienzo para dibujar con el ratón o el dedo. Debajo hay bichos ya hechos.' : screen === 'derby' ? 'Carrera entre tus bichos' : `${name} ${screen === 'watch' ? 'corriendo' : `aprendiendo a andar en ${PLACE[stage?.world ?? 'llano']}`}`);
+  $('gl').setAttribute('aria-label', screen === 'draw' ? 'Lienzo para dibujar con el ratón o el dedo. Debajo hay bichos ya hechos.' : screen === 'derby' ? cast ? 'Carrera contra sus antepasados' : 'Carrera entre tus bichos' : `${name} ${screen === 'watch' ? 'corriendo' : `aprendiendo a andar en ${PLACE[stage?.world ?? 'llano']}`}`);
   if (!keyed || document.querySelector('dialog[open]') || seen(document.activeElement)) return;
   FIRST[screen]?.flatMap(q => [...document.querySelectorAll<HTMLElement>(q)]).find(seen)?.focus();
 })).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-screen', 'hidden', 'open'] });
