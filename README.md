@@ -23,7 +23,7 @@ Un círculo es un cuerpo y las líneas son patas. El dibujo se convierte en un e
 | Física | Barras rígidas y músculos resueltos por posición, 4 subpasos a 60 Hz | `src/core/sim.ts` |
 | Física rápida | Lo mismo en WebAssembly SIMD, de dos en dos bichos | `src/train/fast/` |
 | Cerebro | Red de una capa con 10 neuronas: siente reloj, equilibrio, apoyos, cuesta y ángulos | `src/core/sim.ts` |
-| Aprendizaje | Neuroevolución por grupos, uno por hilo; el mejor visita a los demás cada 12 generaciones | `src/core/evolve.ts`, `src/train/` |
+| Aprendizaje | Neuroevolución por grupos, uno por hilo: el primero afina al campeón y los demás, si se atascan, lo conocen o empiezan de cero | `src/core/evolve.ts`, `src/train/` |
 | Dibujo | WebGL2 con shaders propios, sin librerías | `src/view/` |
 | Laboratorio, vídeo y guardado | Interfaz sin framework y un MP4 escrito a mano | `src/ui/` |
 

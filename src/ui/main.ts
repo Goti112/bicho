@@ -246,15 +246,14 @@ function card() {
   else if (trainer.broken) { text = 'Hay que volver a cargar la página para seguir entrenando.'; actions.push(['Volver a cargar', () => { remember(); try { sessionStorage.setItem(RESUME, '1'); } catch { /* sin almacenamiento */ } location.reload(); }]); }
   else if (stage.foe && duel) {
     const n = duel.name, d = stage.foeDelta, best = stage.foeBest; up = best > 0;
-    text = up ? `¡Has ganado a ${n} por ${metres(best)} m!` : d === null ? `Contra ${n}: ${metres(duel.mark)} m.` : `Te faltan ${metres(-best)} m para ganar a ${n}.${trainer.stuck ? ' Ya casi no mejora: prueba a retocarle las patas.' : ''}`;
+    text = up ? `¡Has ganado a ${n} por ${metres(best)} m!` : d === null ? `Contra ${n}: ${metres(duel.mark)} m.` : `Te faltan ${metres(-best)} m para ganar a ${n}.`;
     if (trainer.asleep && !up) actions.push(['Seguir entrenando', () => trainer!.wake()]);
     actions.push([up ? 'Terminar' : 'Dejar el reto', () => { endDuel(); stage!.foe = null; }]); if (up) actions.push(['Devolver el reto', dare]);
   } else if (open.before && stage.rival) {
     const d = stage.delta; up = (d ?? 0) > 0.05;
-    text = d === null ? 'Se está adaptando al retoque.' : `${versus(d)}${trainer.stuck ? ' Ya casi no mejora.' : d < 0 ? ' Dale unas rondas más.' : ''}`;
+    text = d === null ? 'Se está adaptando al retoque.' : `${versus(d)}${d < 0 ? ' Dale unas rondas más.' : ''}`;
     actions.push(['Volver al de antes', () => { const c = open!; leave(); revert(c); play(c); }], ['Me lo quedo', () => { open!.before = null; stage!.rival = null; stage!.delta = null; save(); }]);
-  } else if (trainer.asleep) { text = 'Ya no mejora, así que está descansando. ¿Y si le cambias las patas?'; actions.push(['Seguir entrenando', () => trainer!.wake()]); }
-  else if (trainer.stuck) text = 'Ya casi no mejora. Prueba a retocarle las patas.';
+  } else if (trainer.asleep) { text = 'Se ha ganado un descanso: lleva mucho rato sin batir su marca.'; actions.push(['Seguir entrenando', () => trainer!.wake()]); }
   const key = text + actions.map(a => a[0]); if (key === shown) return; shown = key;
   const el = $('card'), p = el.querySelector('p')!; el.hidden = !text; p.textContent = text; p.className = up ? 'up' : '';
   el.querySelector('div')!.replaceChildren(...actions.map(([label, run]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; b.className = label === 'Dibujar un rival' || label === 'Volver a cargar' || label === 'Devolver el reto' ? 'main' : ''; return b; }));

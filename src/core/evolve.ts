@@ -44,7 +44,7 @@ export function score(rig: Rig, s: Run): Score {
 }
 
 export class Evo {
-  gen = 0; pop: Being[]; migrant: { genes: Float32Array; from: number } | null = null; group = 0;
+  gen = 0; pop: Being[]; private raw = true; /* aún no ha corrido nadie */ migrant: { genes: Float32Array; from: number } | null = null; group = 0;
   constructor(readonly rig: Rig, readonly world: World, readonly size: number, private rng: Rng = Math.random, seed?: Float32Array, private duo: Duo | null = null) {
     this.pop = Array.from({ length: size }, (_, i) => seed && i < size * 0.6 ? this.born(this.mutate(seed, i ? 0.12 : 0, 0.3), 'guardado', undefined, undefined, undefined, seed) : this.born(this.random(), 'azar'));
   }
@@ -58,9 +58,16 @@ export class Evo {
   private mutate(g: Float32Array, sigma: number, rate: number) {
     return g.map(v => sigma && this.rng() < rate ? quantize(v + this.gauss() * sigma) : v);
   }
+  /** Un paso a la medida de lo que queda por afinar: la diferencia entre otros dos de los buenos. */
+  private drift(g: Float32Array, old: Being[]) {
+    const { rng } = this, some = () => old[Math.floor(rng() * Math.ceil(old.length / 2))].genes, b = some(), c = some(), force = 0.4 + 0.5 * rng(), rate = rng() < 0.5 ? 0.3 : 0.9;
+    return g.map((v, i) => rng() < rate ? quantize(v + force * (b[i] - c[i]) + (rng() < 0.05 ? this.gauss() * 0.05 : 0)) : v);
+  }
+  /** Camada nueva: se empieza de cero, por si hay una forma mejor de andar. */
+  renew() { this.pop = Array.from({ length: this.size }, () => this.born(this.random(), 'azar')); this.raw = true; this.migrant = null; }
   next(): Being {
     const { size, rng } = this;
-    if (this.gen > 0) {
+    if (!this.raw) {
       const old = this.pop, pop = old.slice(0, Math.max(2, size >> 3)).map(o => this.being(o.genes, o.link, o.sigma));
       if (this.migrant) { pop.push(this.being(this.migrant.genes, { me: null, up: null, from: this.migrant.from }, 0.12)); this.migrant = null; }
       const pick = () => old[Math.floor(rng() * rng() * size * 0.45)];
@@ -68,7 +75,7 @@ export class Evo {
         const a = pick(), b = pick(), cross = rng() < 0.3;
         const sigma = Math.max(0.03, Math.min(0.6, a.sigma * Math.exp(0.35 * this.gauss())));
         const base = cross ? a.genes.map((v, i) => rng() < 0.5 ? v : b.genes[i]) : a.genes;
-        const mixed = cross && a.genes !== b.genes; pop.push(this.born(this.mutate(base, sigma, rng() < 0.5 ? 0.08 : 0.4), mixed ? 'cruce' : 'cambio', sigma, a, mixed ? b : undefined));
+        const mixed = cross && a.genes !== b.genes; pop.push(this.born(rng() < 0.4 ? this.drift(base, old) : this.mutate(base, sigma, rng() < 0.5 ? 0.08 : 0.4), mixed ? 'cruce' : 'cambio', sigma, a, mixed ? b : undefined));
       }
       while (pop.length < size) pop.push(this.born(this.random(), 'azar'));
       this.pop = pop;
@@ -80,7 +87,7 @@ export class Evo {
     } else for (const o of pop) Object.assign(o, score(rig, race(rig, o.genes, world)));
     for (const o of this.pop) if (o.link.me) o.link.me.distance = o.distance;
     this.pop.sort((a, b) => b.fitness - a.fitness);
-    this.gen++;
+    this.gen++; this.raw = false;
     return this.pop[0];
   }
 }

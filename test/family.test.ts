@@ -42,3 +42,8 @@ it('los colores de la carrera van del primer intento al de ahora, sin repetirse'
     const c = Array.from({ length: 6 }, (_, k) => between(PAST, s, k / 5)); expect(c[0].css).toBe(PAST.css); expect(c[5].css).toBe(s.css); expect(c[5].flesh).toEqual(s.flesh); expect(new Set(c.map(x => x.css)).size).toBe(6);
   }
 });
+
+it('una camada nueva empieza otra familia y sigue contando generaciones', () => {
+  const e = grow(5, 10); e.renew(); e.next(); expect(e.gen).toBe(11); const { line } = lineage(e.pop[0]); expect(line).toHaveLength(1); expect(line[0]).toMatchObject({ kind: 'azar', gen: 11 });
+  for (let i = 0; i < 8; i++) e.next(); expect(lineage(e.pop[0]).line[0].gen).toBeGreaterThanOrEqual(11);
+});

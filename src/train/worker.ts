@@ -6,10 +6,10 @@ import fast from './fast/pair.wasm?url';
 import { WORLDS, type WorldId } from '../core/worlds';
 
 export interface Start { skeleton: Skeleton; world: WorldId; size: number; group: number; seed?: Float32Array }
-export type ToWorker = { start: Start } | { migrant: Float32Array; from: number } | { run: boolean };
+export type ToWorker = { start: Start } | { migrant: Float32Array; from: number } | { renew: true } | { run: boolean };
 export interface Report { gen: number; size: number; genes: Float32Array; fitness: number; distance: number; sample: Float32Array[]; distances: Float32Array; family?: { line: Kin[]; from: number } }
 
-const MAX_GEN = 1500;
+const MAX_GEN = 5000;
 let told: Being['link'] | null = null; // la última familia que se ha contado
 let evo: Evo | null = null, running = false, queued = false;
 
@@ -35,5 +35,6 @@ onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if ('start' in m) { running = true; begin(m.start); }
   else if ('migrant' in m) { if (evo) evo.migrant = { genes: m.migrant, from: m.from }; }
+  else if ('renew' in m) evo?.renew();
   else { running = m.run; if (running) schedule(); }
 };

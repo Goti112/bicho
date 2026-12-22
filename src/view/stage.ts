@@ -14,7 +14,7 @@ export const versus = (d: number) => Math.abs(d) < 0.05 ? 'Empata con el de ante
 export const metres = (v: number) => Math.max(0, v).toFixed(1).replace('.', ',');
 
 /** De dónde salen los cerebros: del entrenamiento, o de un bicho que ya viene enseñado. */
-export interface Source { best: { genes: Float32Array } | null; ready: boolean; gen: number; sample(n: number): Float32Array[] }
+export interface Source { best: { genes: Float32Array; line?: { gen: number; group: number }[] } | null; ready: boolean; gen: number; sample(n: number): Float32Array[] }
 export interface Foe { rig: Rig; genes: Float32Array; name: string; skin: Skin }
 /** Lo que se ve correr: rondas de 10 s con lo mejor aprendido hasta ese momento. */
 export class Stage {
@@ -35,6 +35,7 @@ export class Stage {
   constructor(readonly rig: Rig, readonly world: WorldId, private trainer: Source, private skin: Skin, private past: { mind?: Float32Array; first?: Float32Array; gens: number; record: number; rival?: { rig: Rig; genes: Float32Array } },
     private sound: Sound, private say: (text: string, ms: number) => void) { this.first = past.first ?? null; this.record = past.record; this.rival = past.rival ?? null; }
 
+  private root = '';
   next() {
     const { trainer, rig } = this, world = WORLDS[this.world];
     if (!trainer.best) return;
@@ -43,13 +44,14 @@ export class Stage {
     // el estreno es un cerebro cualquiera, no el mejor de la tanda: así se ve de dónde sale
     const genes = trial ? trial.genes : debut ? seed ?? sample[0] : trainer.best.genes; this.debut = false; this.first ??= genes;
     this.gen = trial?.era ? trial.era : this.past.gens + (debut ? (this.past.gens ? 0 : 1) : trainer.gen);
+    const from = trainer.best.line?.[0], root = from ? `${from.gen}/${from.group}` : '', heir = !debut && !trial && !!this.root && root !== this.root && from!.gen > 1; if (!trial) this.root = root;
     this.lead = new Sim(rig, genes, world); const rival = this.rival;
     if (trial?.mute) this.lead.mute = trial.mute; this.experimenting = !!trial;
     this.ghost = trial ? new Sim(rig, trial.against, world) : this.foe ? new Sim(this.foe.rig, this.foe.genes, world) : rival ? new Sim(rival.rig, rival.genes, world) : genes === this.first ? null : new Sim(rig, this.first, world);
     this.clones = sample.filter(g => g !== genes).map(g => new Sim(rig, g, world));
     this.shove = this.twin = this.react = null; this.t = this.owed = this.top = this.speed = this.sad = 0; this.told = false; this.finish = this.clock = 0; this.length = debut && !this.past.gens ? 6 : ROUND;
     this.x = this.where = this.lead.center()[0]; this.cam.x = this.x; this.cam.y = world.ground(this.x);
-    this.say(trial ? trial.mute ? 'Cerebro tocado contra cerebro entero' : `Así corría en la generación ${trial.era}` : !debut ? `Generación ${this.gen}` : rival ? 'A ver qué tal con el retoque' : this.past.gens ? '¿Por dónde íbamos?' : seed ? 'Prueba con lo que ya sabía' : 'Acaba de nacer. No sabe ni que tiene patas.', debut ? 2600 : 1300);
+    this.say(trial ? trial.mute ? 'Cerebro tocado contra cerebro entero' : `Así corría en la generación ${trial.era}` : heir ? '¡Una familia nueva toma el relevo!' : !debut ? `Generación ${this.gen}` : rival ? 'A ver qué tal con el retoque' : this.past.gens ? '¿Por dónde íbamos?' : seed ? 'Prueba con lo que ya sabía' : 'Acaba de nacer. No sabe ni que tiene patas.', debut ? 2600 : heir ? 2200 : 1300);
     if (debut) this.sound.born();
     this.onRound?.();
   }

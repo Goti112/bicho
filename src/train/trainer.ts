@@ -3,9 +3,15 @@ import type { Report, Start, ToWorker } from './worker';
 
 export interface Champion { genes: Float32Array; fitness: number; distance: number; gen: number; id: number; /** De quién viene, del primero a él mismo. */ line: Kin[] }
 
-const STUCK = 70, REST = 220; // avisar de que no mejora; dejar de gastar batería
+const REST = 1200; // generaciones sin batir la marca antes de dejar de gastar batería
+const QUIET = 25; // las que aguanta un grupo sin mejorar antes de cambiar de aires
 
-/** Varios grupos evolucionan por separado, cada uno en su hilo, y de vez en cuando el mejor visita a los demás. */
+/** Cómo le va a un grupo por su cuenta: su marca, cuándo la hizo, si ya ha conocido al campeón. */
+interface Mood { top: number; at: number; met: boolean }
+/**
+ * Varios grupos evolucionan por separado, cada uno en su hilo. El primero afina siempre al campeón. Los demás van a lo suyo:
+ * cuando dejan de mejorar conocen al campeón, y si ni así, empiezan de cero para buscar otra forma de andar.
+ */
 export class Trainer {
   gen = 0; tries = 0; best: Champion | null = null; history: number[] = [];
   /** Marcas de cada intento, por generación (una muestra, para dibujar la nube). */
@@ -17,7 +23,7 @@ export class Trainer {
   /** El navegador no deja ni empezar a entrenar (página incrustada sin permisos, por ejemplo). */
   blocked = false;
   asleep = false; private step = -1e9; private lastGain = 0; private wanted = true;
-  private workers: Worker[] = []; private last: (Report | undefined)[] = [];
+  private workers: Worker[] = []; private last: (Report | undefined)[] = []; private moods: Mood[] = [];
   /** Familias de los que han ido de visita a otro grupo: sus descendientes empiezan ahí. */
   private readonly visits = new Map<number, Kin[]>(); private made = 0;
   get groups() { return this.workers.length; }
@@ -30,12 +36,12 @@ export class Trainer {
   constructor(start: Omit<Start, 'size' | 'group'>, pastTries = 0, private readonly past: Kin[] = []) {
     this.tries = pastTries;
     const cores = navigator.hardwareConcurrency || 4, touch = matchMedia('(pointer: coarse)').matches;
-    const count = Math.max(1, Math.min(touch ? 3 : 8, cores - 2));
+    const count = Math.max(cores > 2 ? 2 : 1, Math.min(touch ? 3 : 8, cores - 2));
     for (let i = 0; i < count; i++) {
       let w: Worker; try { w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }); } catch { this.blocked = true; break; }
       w.onmessage = (e: MessageEvent<Report>) => this.receive(i, e.data);
       w.onerror = () => { this.broken = true; };
-      this.workers.push(w);
+      this.workers.push(w); this.moods.push({ top: -1e9, at: 0, met: false });
       this.send(w, { start: { ...start, group: i, size: touch ? 32 : 48 } });
     }
   }
@@ -53,9 +59,19 @@ export class Trainer {
     }
     if (this.best.fitness > this.step + 0.1 + 0.04 * Math.abs(this.step)) { this.step = this.best.fitness; this.lastGain = this.gen; }
     if (this.idle >= REST && !this.asleep) { this.asleep = true; this.apply(); }
-    if (r.gen % 12 === 0 && this.best.genes !== r.genes) { this.visits.set(this.best.id, this.best.line); this.send(this.workers[i], { migrant: this.best.genes, from: this.best.id }); }
+    const m = this.moods[i]; if (r.fitness > m.top + 0.1 + 0.03 * Math.abs(m.top)) { m.top = r.fitness; m.at = r.gen; }
+    if (i === 0) { if (r.gen % 12 === 0) this.visit(i, r); }
+    else if (r.gen - m.at >= QUIET) {
+      if (m.met) this.send(this.workers[i], { renew: true }); else this.visit(i, r);
+      m.met = !m.met; m.top = -1e9; m.at = r.gen;
+    }
     if (r.distances) { const g = this.cloud[r.gen - 1] ??= []; for (let k = i % 4; k < r.distances.length && g.length < 60; k += 4) g.push(r.distances[k]); }
     if (this.history.length < this.gen) this.history.push(this.best.distance); else this.history[this.history.length - 1] = this.best.distance;
+  }
+  /** El campeón visita a un grupo, si no es ya de los suyos. */
+  private visit(i: number, r: Report) {
+    const b = this.best!; if (b.genes === r.genes) return;
+    this.visits.set(b.id, b.line); this.send(this.workers[i], { migrant: b.genes, from: b.id });
   }
   sample(n: number): Float32Array[] {
     const each = Math.ceil(n / Math.max(1, this.workers.length));
@@ -63,7 +79,6 @@ export class Trainer {
   }
   /** Generaciones seguidas sin mejorar de forma apreciable. */
   get idle() { return this.gen - this.lastGain; }
-  get stuck() { return this.idle >= STUCK; }
   private apply() { for (const w of this.workers) this.send(w, { run: this.wanted && !this.asleep }); }
   run(on: boolean) { this.wanted = on; this.apply(); }
   wake() { this.asleep = false; this.lastGain = this.gen; this.apply(); }
