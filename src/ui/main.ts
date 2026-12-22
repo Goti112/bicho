@@ -329,7 +329,7 @@ function runDerby(world: WorldId, list: Entrant[], family: boolean) {
   $('ranking').replaceChildren(...rows.values()); $('ranking').classList.remove('done');
 }
 function showRanking() {
-  derby!.ranking().forEach((p, i) => { const li = rows.get(p.css)!; li.style.transform = `translateY(${i * 44}px)`; li.dataset.place = String(i); li.lastElementChild!.textContent = `${metres(p.x)} m`; });
+  derby!.ranking().forEach((p, i) => { const li = rows.get(p.css)!; li.style.transform = `translateY(calc(${i} * var(--row)))`; li.dataset.place = String(i); li.lastElementChild!.textContent = `${metres(p.x)} m`; });
   if (derby!.done && !$('ranking').classList.contains('done')) { $('ranking').classList.add('done'); sound.record(); }
 }
 for (const w of Object.values(WORLDS)) { const b = document.createElement('button'); b.textContent = w.name; b.dataset.world = w.id; b.onclick = () => startDerby(w.id); $('derby-switch').append(b); }
