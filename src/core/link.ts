@@ -1,3 +1,4 @@
+import { T } from '../i18n';
 import { rig } from './rig';
 import { Sim } from './sim';
 import { MAX_NODES, type Chain, type Pt, type Skeleton } from './skeleton';
@@ -32,7 +33,7 @@ export function decode(code: string): (Runner & { mark: number }) | null {
     if (b.length < 20 || (b[b.length - 2] << 8 | b[b.length - 1]) !== check(b, b.length - 2)) return null;
     const u8 = () => { if (at >= b.length - 2) throw 0; return b[at++]; }, u16 = () => u8() << 8 | u8(), bad = (no: boolean) => { if (no) throw 0; };
     bad(u8() !== VERSION); const world = ORDER[u8()], skin = u8(), gens = u16(); bad(!world);
-    const raw = Uint8Array.from({ length: u8() }, u8), name = [...new TextDecoder().decode(raw).replace(/[\p{C}\u2028\u2029]/gu, '')].slice(0, NAME_MAX).join('').trim() || 'Sin nombre';
+    const raw = Uint8Array.from({ length: u8() }, u8), name = [...new TextDecoder().decode(raw).replace(/[\p{C}\u2028\u2029]/gu, '')].slice(0, NAME_MAX).join('').trim() || T.unnamed;
     const n = u8(); bad(n < 3 || n > MAX_NODES);
     const nodes = Array.from({ length: n }, (): Pt => [(u16() - 32768) / 500, (u16() - 32768) / 500]); bad(nodes.flat().some(v => Math.abs(v) > REACH));
     let ids = 0; const m = u8(); bad(!m || m > MAX_CHAINS);

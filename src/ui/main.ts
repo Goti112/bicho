@@ -1,3 +1,4 @@
+import { count, swap, T, translate } from '../i18n';
 import '@fontsource-variable/fredoka';
 import './style.css';
 import { EXAMPLES } from '../core/examples';
@@ -22,7 +23,7 @@ import { milestones, thin } from './family';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
 const canvas = $<HTMLCanvasElement>('gl'), over = $<HTMLCanvasElement>('over'), pen = over.getContext('2d')!;
-let renderer: Renderer;
+translate(); let renderer: Renderer;
 try { renderer = new Renderer(canvas); } catch (e) { $('broken').hidden = false; throw e; }
 
 // ───────── dibujo ─────────
@@ -41,14 +42,14 @@ function rebuild() {
   button('undo').disabled = button('clear').disabled = !any; button('tweak').disabled = button('alive').disabled = !body;
   $('examples').hidden = any; $('tools').hidden = $('skins').hidden = !any;
   const kin = relation(), known = !!open && !!body && kin !== 'new';
-  $('title').textContent = known ? open!.name : duel ? `Dibuja un rival para ${duel.name}` : 'Dibuja un bicho';
-  button('clear').textContent = open ? 'Dibujar otro' : 'Borrar'; button('alive').textContent = known ? '¡A correr!' : '¡Que viva!';
+  $('title').textContent = known ? open!.name : duel ? T.drawRival(duel.name) : T.draw;
+  button('clear').textContent = open ? T.drawAnother : T.clear; button('alive').textContent = known ? T.run : T.alive;
   document.querySelector<HTMLElement>('#examples .mine')!.hidden = !all.length;
-  $('hint').textContent = !any ? 'Un círculo es un cuerpo. Las líneas son patas.'
-    : !body ? (made ? 'Ponle alguna pata, que así no va a ninguna parte.' : strokes.length > 9 ? 'Demasiadas piezas. Deshaz alguna.' : 'Hazlo un poco más grande.')
-    : open && !known ? `Cuerpo nuevo: aprenderá de cero. ${open.name} se queda guardado.`
-    : tweaking ? (known ? 'Arrastra los puntos. No olvidará lo que sabe.' : 'Arrastra los puntos para colocar huesos y rodillas.')
-    : known ? 'Muévele las articulaciones o ponle más patas.' : made?.simple ? `${body.J} músculos listos. Con tantas piezas, las patas van sin rodilla.` : `${body.J} músculos listos. Puedes seguir dibujando.`;
+  $('hint').textContent = !any ? T.hintStart
+    : !body ? (made ? T.hintLegs : strokes.length > 9 ? T.hintMany : T.hintSmall)
+    : open && !known ? T.hintNew(open.name)
+    : tweaking ? (known ? T.hintTweakKnown : T.hintTweak)
+    : known ? T.hintKnown : made?.simple ? T.hintSimple : T.hintReady;
 }
 function setTweak(on: boolean) { tweaking = on; document.body.classList.toggle('tweak', on); button('tweak').setAttribute('aria-pressed', String(on)); }
 const nodePx = (i: number): Pt => { const { skeleton: s, view: v } = made!; return [s.nodes[i][0] * v.scale + v.ox, s.nodes[i][1] * v.scale + v.oy]; };
@@ -57,7 +58,7 @@ const nodePx = (i: number): Pt => { const { skeleton: s, view: v } = made!; retu
 let shove: { id: number; from: Pt; to: Pt } | null = null; // el gesto en marcha: se tira del bicho y sale disparado hacia ahí
 let hinted = false; try { hinted = localStorage.getItem('bicho:push') === '1'; } catch { /* sin almacenamiento */ }
 /** Una vez por visita, cuando ya anda, se cuenta que se le puede empujar; quien ya lo ha hecho no lo vuelve a ver. */
-function hint() { if (hinted || !trainer || !stage?.pushable || stage.foe || stage.record < 4 || stage.x < 3 || $('shout').classList.contains('on')) return; hinted = true; say('Tira de él para empujarlo', 2600); }
+function hint() { if (hinted || !trainer || !stage?.pushable || stage.foe || stage.record < 4 || stage.x < 3 || $('shout').classList.contains('on')) return; hinted = true; say(T.pullHint, 2600); }
 function pushed() { hinted = true; try { localStorage.setItem('bicho:push', '1'); } catch { /* sin almacenamiento */ } }
 const toWorld = (p: Pt): Pt => { const c = stage!.camera(renderer.width, renderer.height); return [(p[0] - c.ax) / c.scale + c.x, (p[1] - c.ay) / c.scale + c.y]; };
 const onCreature = (p: Pt, extra = 0) => { if (!trainer || !body || !stage?.pushable) return false; const s = stage.lead!, [x, y] = toWorld(p), near = body.height * 0.35 + 0.2 + extra; for (let i = 0; i < body.n; i++) if (Math.hypot(s.x[i] - x, s.y[i] - y) < near) return true; return false; };
@@ -118,32 +119,29 @@ window.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key 
 button('undo').onclick = () => { touched = true; if (tweaking && edits.length) edits.pop(); else { strokes.pop(); if (!strokes.length) edits = []; } rebuild(); };
 button('clear').onclick = () => blank();
 button('tweak').onclick = () => { setTweak(!tweaking); rebuild(); };
-{ const b = document.createElement('button'); b.className = 'mine'; b.textContent = 'Mis bichos'; $('examples').append(b); }
+{ const b = document.createElement('button'); b.className = 'mine'; b.textContent = T.mine; $('examples').append(b); }
 for (const name in EXAMPLES) {
-  const b = document.createElement('button'); b.textContent = name; $('examples').insertBefore(b, $('examples').lastChild);
+  const b = document.createElement('button'); b.textContent = T.examples[name] ?? name; $('examples').insertBefore(b, $('examples').lastChild);
   b.onclick = () => { const k = Math.min(innerWidth / 420, innerHeight / 470); edits = []; strokes = EXAMPLES[name].map(s => s.map(p => [innerWidth / 2 + (p[0] - 200) * k, innerHeight * 0.47 + (p[1] - 155) * k])); hadBody = false; setAt = performance.now() / 1000; sound.wake(); sound.stroke(4); rebuild(); };
 }
 
 let skin: SkinId = 'menta';
 for (const id of Object.keys(SKINS) as SkinId[]) {
-  const l = document.createElement('label'); l.title = SKINS[id].name; l.style.setProperty('--c', SKINS[id].css);
-  l.innerHTML = `<input type="radio" name="skin" value="${id}" aria-label="${SKINS[id].name}"><i></i>`; l.querySelector('input')!.onchange = () => { setSkin(id); if (open) open.skin = id; }; $('skins').append(l);
+  const l = document.createElement('label'); l.title = T.skins[id]; l.style.setProperty('--c', SKINS[id].css);
+  l.innerHTML = `<input type="radio" name="skin" value="${id}" aria-label="${T.skins[id]}"><i></i>`; l.querySelector('input')!.onchange = () => { setSkin(id); if (open) open.skin = id; }; $('skins').append(l);
 }
 function setSkin(id: SkinId) { skin = id; document.querySelector<HTMLInputElement>(`#skins input[value=${id}]`)!.checked = true; }
 setSkin(skin);
 
 // ───────── nacer ─────────
-const NAMES = ['Trueno', 'Paco', 'Señor Patas', 'Croqueta', 'Turbo', 'Manolo', 'Bestia', 'Churro', 'Lentejo', 'Pantuflo', 'Rayo', 'Gominola', 'Don Pepe', 'Chispas', 'Albóndiga', 'Tornado', 'Calcetín', 'Mofli', 'Zancudo', 'Berberecho'];
-const ABOUT: Record<WorldId, string> = { llano: 'Para empezar', montana: 'Cuestas serias', hielo: 'Resbala muchísimo', luna: 'Saltos enormes' };
-const PLACE: Record<WorldId, string> = { llano: 'el Llano', montana: 'la Montaña', hielo: 'el Hielo', luna: 'la Luna' };
 const dialog = $<HTMLDialogElement>('birth'), nameBox = $<HTMLInputElement>('name');
 const suggest = () => { // sin repetir los que ya tienes, mientras queden
-  const free = NAMES.filter(n => n !== nameBox.value && !all.some(c => c.name === n)), from = free.length ? free : NAMES; nameBox.value = from[Math.floor(Math.random() * from.length)];
+  const free = T.names.filter(n => n !== nameBox.value && !all.some(c => c.name === n)), from = free.length ? free : T.names; nameBox.value = from[Math.floor(Math.random() * from.length)];
 };
 for (const w of Object.values(WORLDS)) {
   const card = document.createElement('label'); card.className = `world w-${w.id}`;
-  card.innerHTML = `<input type="radio" name="world" value="${w.id}">${w.name}<small>${ABOUT[w.id]}</small>`; $('worlds').append(card);
-  const chip = document.createElement('button'); chip.textContent = w.name; chip.dataset.world = w.id; chip.onclick = () => { if (stage?.world !== w.id) enter(w.id); }; $('switch').append(chip);
+  card.innerHTML = `<input type="radio" name="world" value="${w.id}">${T.worlds[w.id]}<small>${T.about[w.id]}</small>`; $('worlds').append(card);
+  const chip = document.createElement('button'); chip.textContent = T.worlds[w.id]; chip.dataset.world = w.id; chip.onclick = () => { if (stage?.world !== w.id) enter(w.id); }; $('switch').append(chip);
 }
 document.querySelector<HTMLInputElement>('input[name=world]')!.checked = true;
 button('dice').onclick = suggest;
@@ -162,7 +160,7 @@ const drawing = () => ({ size: [innerWidth, innerHeight] as [number, number], st
 dialog.onclose = () => {
   if (dialog.returnValue !== 'yes' || !body || !made) return;
   const world = document.querySelector<HTMLInputElement>('input[name=world]:checked')!.value as WorldId;
-  open = { ...structuredClone(drawing()), id: Date.now().toString(36), name: nameBox.value.trim() || 'Sin nombre', skin, world, memories: {}, before: null, touched: Date.now() };
+  open = { ...structuredClone(drawing()), id: Date.now().toString(36), name: nameBox.value.trim() || T.unnamed, skin, world, memories: {}, before: null, touched: Date.now() };
   all.push(open); enter(world);
 };
 
@@ -194,7 +192,7 @@ const sound = new Sound(soundOff);
 let warned = false;
 function save() {
   all = merge(all, open); const ok = store({ open: open?.id ?? null, draft: { size: [innerWidth, innerHeight], strokes, edits, skin }, list: all });
-  if (!ok && !warned && trainer) { warned = true; say('Este navegador no deja guardar. Si cierras la pestaña, se pierde.', 6000); }
+  if (!ok && !warned && trainer) { warned = true; say(T.cantSave, 6000); }
 }
 function remember() {
   if (open && stage?.first && trainer?.best) { open.memories[stage.world] = { mind: trainer.best.genes, first: stage.first, record: stage.mark, gens: base + trainer.gen, tries: trainer.tries, reach: trainer.best.distance, family: thin(trainer.best.line).map(k => ({ ...k, gen: k.gen + base })) }; open.touched = Date.now(); }
@@ -216,7 +214,8 @@ function enter(world: WorldId) {
   stage = new Stage(body, world, trainer, SKINS[skin], { mind: seed, first: known?.first, gens: base, record: known?.record ?? 0, rival: oldMind && oldRig ? { rig: oldRig, genes: oldMind } : undefined }, sound, say);
   if (options) stage.options = options;
   if (duel?.world === world) stage.foe = foeOf(duel, skin);
-  lab.attach(stage, trainer, made.skeleton);
+  if (document.hidden) trainer.run(false); // abierto en otra pestaña: espera a que se mire
+  lab.attach(stage, trainer, made.skeleton); proud = null; rounds = 0; stage.onFinish = () => { rounds++; };
   renderer.setWorld(world); document.body.dataset.screen = 'train';
   $('who').textContent = open.name;
   for (const b of $('switch').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.world === world));
@@ -225,38 +224,45 @@ function enter(world: WorldId) {
 const TOGGLES = [['clones', 'clones'], ['first', 'first'], ['slow', 'slow']] as const;
 for (const [id, key] of TOGGLES) button(id).onclick = () => { if (stage) button(id).setAttribute('aria-pressed', String(stage.options[key] = !stage.options[key])); };
 button('push').onclick = () => { pushed(); $('options').hidePopover?.(); // que se vea el golpe
-  const s = stage?.lead; if (s && !stage!.push(s.center(), -2.6, -1.6) && stage!.trial) say('En los experimentos no se empuja', 1300); };
+  const s = stage?.lead; if (s && !stage!.push(s.center(), -2.6, -1.6) && stage!.trial) say(T.noPushTrial, 1300); };
 button('latest').onclick = () => stage?.next();
 button('sound').onclick = () => { const off = sound.toggle(); button('sound').setAttribute('aria-pressed', String(!off)); try { localStorage.setItem('bicho:mute', off ? '1' : '0'); } catch { /* sin almacenamiento */ } };
 button('sound').setAttribute('aria-pressed', String(!sound.muted));
+button('lang').onclick = () => { remember(); if (swap()) location.reload(); }; // al volver, sigue donde estaba
 const retouch = () => { toDraw(); if (open) load(open); setTweak(true); rebuild(); };
 button('retouch').onclick = retouch;
 
 /** Aviso sobre los botones: qué tal el retoque, o que ya no mejora. */
-let shown = '';
+let shown = '', rounds = 0, canFilm = false;
+let proud: string | null = null; // lo que ha mejorado, tal como estaba al proponer enseñarlo
 function card() {
   if (!stage) return;
-  let text = '', up = false; const actions: [string, () => void][] = [];
+  let text = '', up = false; const actions: [text: string, run: () => void, main?: boolean][] = [];
   if (!trainer) {
     if (!duel) return; const d = duel;
-    text = `${d.name} te reta en ${PLACE[d.world]}: ${metres(d.mark)} m en 10 segundos.`;
-    actions.push(['Ahora no', () => { endDuel(); if (open) { toDraw(); load(open); } else blank(); }]); if (all.length) actions.push(['Elegir uno mío', showMine]); actions.push(['Dibujar un rival', () => { sound.wake(); keepDuel(); blank(); }]);
+    text = `${T.dared(d.name, T.place[d.world], metres(d.mark))}${all.length ? '' : ` ${T.whatIsThis}`}`;
+    actions.push([T.notNow, () => { endDuel(); if (open) { toDraw(); load(open); } else blank(); }]); if (all.length) actions.push([T.pickMine, showMine]); actions.push([T.drawFoe, () => { sound.wake(); keepDuel(); blank(); }, true]);
   } else if (!open) return;
-  else if (trainer.blocked) text = 'Aquí el navegador no deja entrenar. Prueba a abrir el juego en otra pestaña o en otro navegador.';
-  else if (trainer.broken) { text = 'Hay que volver a cargar la página para seguir entrenando.'; actions.push(['Volver a cargar', () => { remember(); try { sessionStorage.setItem(RESUME, '1'); } catch { /* sin almacenamiento */ } location.reload(); }]); }
+  else if (trainer.blocked) text = T.blocked;
+  else if (trainer.broken) { text = T.broken; actions.push([T.reload, () => { remember(); try { sessionStorage.setItem(RESUME, '1'); } catch { /* sin almacenamiento */ } location.reload(); }, true]); }
+  else if (stage.kid) { text = T.growing; actions.push([T.skip, () => stage?.skip()]); }
   else if (stage.foe && duel) {
     const n = duel.name, d = stage.foeDelta, best = stage.foeBest; up = best > 0;
-    text = up ? `¡Has ganado a ${n} por ${metres(best)} m!` : d === null ? `Contra ${n}: ${metres(duel.mark)} m.` : `Te faltan ${metres(-best)} m para ganar a ${n}.`;
-    if (trainer.asleep && !up) actions.push(['Seguir entrenando', () => trainer!.wake()]);
-    actions.push([up ? 'Terminar' : 'Dejar el reto', () => { endDuel(); stage!.foe = null; }]); if (up) actions.push(['Devolver el reto', dare]);
+    text = up ? T.won(n, metres(best)) : d === null ? T.against(n, metres(duel.mark)) : T.missing(n, metres(-best));
+    if (trainer.asleep && !up) actions.push([T.keepTraining, () => trainer!.wake()]);
+    actions.push([up ? T.finish : T.dropDuel, () => { endDuel(); stage!.foe = null; }]); if (up) actions.push([T.dareBack, dare, true]);
   } else if (open.before && stage.rival) {
     const d = stage.delta; up = (d ?? 0) > 0.05;
-    text = d === null ? 'Se está adaptando al retoque.' : `${versus(d)}${d < 0 ? ' Dale unas rondas más.' : ''}`;
-    actions.push(['Volver al de antes', () => { const c = open!; leave(); revert(c); play(c); }], ['Me lo quedo', () => { open!.before = null; stage!.rival = null; stage!.delta = null; save(); }]);
-  } else if (trainer.asleep) { text = 'Se ha ganado un descanso: lleva mucho rato sin batir su marca.'; actions.push(['Seguir entrenando', () => trainer!.wake()]); }
+    text = d === null ? T.adapting : `${versus(d)}${d < 0 ? ` ${T.moreRounds}` : ''}`;
+    actions.push([T.backToOld, () => { const c = open!; leave(); revert(c); play(c); }], [T.keepIt, () => { open!.before = null; stage!.rival = null; stage!.delta = null; save(); }]);
+  } else if (proud || (!open.shown && rounds > 1 && stage.mark - stage.birth >= 5)) {
+    text = proud ??= T.proud(metres(stage.birth), metres(stage.mark), count(stage.gen)); up = true;
+    const seen = (then?: () => void) => () => { open!.shown = true; proud = null; save(); then?.(); };
+    actions.push([T.notNow, seen()], [T.share, seen(dare), !canFilm]); if (canFilm) actions.push([T.film, seen(() => void shoot()), true]);
+  } else if (trainer.asleep) { text = T.resting; actions.push([T.keepTraining, () => trainer!.wake()]); }
   const key = text + actions.map(a => a[0]); if (key === shown) return; shown = key;
   const el = $('card'), p = el.querySelector('p')!; el.hidden = !text; p.textContent = text; p.className = up ? 'up' : '';
-  el.querySelector('div')!.replaceChildren(...actions.map(([label, run]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; b.className = label === 'Dibujar un rival' || label === 'Volver a cargar' || label === 'Devolver el reto' ? 'main' : ''; return b; }));
+  el.querySelector('div')!.replaceChildren(...actions.map(([label, run, main]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; b.className = main ? 'main' : ''; return b; }));
 }
 
 // ───────── retos ─────────
@@ -272,16 +278,16 @@ function dare() {
   const known = open.memories[stage.world]?.mind, all = [...trainer.champions.map(c => c.genes), ...(known ? [known] : [])]; if (!all.length) return;
   const world = stage.world, skeleton = open.skeleton, best = all.map(genes => ({ genes, d: race({ skeleton, genes, world }) })).reduce((a, b) => b.d > a.d ? b : a);
   const link = `${location.origin}${location.pathname}#r=${encode({ skeleton, genes: best.genes, world, name: open.name, skin: Object.keys(SKINS).indexOf(open.skin), gens: base + trainer.gen })}`;
-  const title = `${open.name} hace ${metres(best.d)} m en ${PLACE[world]}`; $('share-title').textContent = title; $<HTMLInputElement>('share-link').value = link; $('share-note').hidden = top === self && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname); // en casa o dentro de otra página, el enlace no le abre a nadie más
-  button('share-copy').textContent = 'Copiar enlace'; button('share-send').hidden = !navigator.share;
-  button('share-send').onclick = () => { navigator.share({ title: 'Bicho', text: `${title}. ¿Le ganas?`, url: link }).catch(() => { /* ha cerrado el menú */ }); };
+  const title = T.does(open.name, metres(best.d), T.place[world]); $('share-title').textContent = title; $<HTMLInputElement>('share-link').value = link; $('share-note').hidden = top === self && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname); // en casa o dentro de otra página, el enlace no le abre a nadie más
+  button('share-copy').textContent = T.copy; button('share-send').hidden = !navigator.share;
+  button('share-send').onclick = () => { navigator.share({ title: 'Bicho', text: `${title}. ${T.canYou}`, url: link }).catch(() => { /* ha cerrado el menú */ }); };
   shareBox.showModal(); button('share-copy').focus();
 }
 const shareBox = $<HTMLDialogElement>('share'); button('dare').onclick = dare; button('share-close').onclick = () => shareBox.close();
 button('share-copy').onclick = async () => {
   const box = $<HTMLInputElement>('share-link'); let ok = true;
   try { await navigator.clipboard.writeText(box.value); } catch { box.focus(); box.select(); ok = document.execCommand('copy'); }
-  button('share-copy').textContent = ok ? '¡Copiado!' : 'Cópialo a mano';
+  button('share-copy').textContent = ok ? T.copied : T.copyByHand;
 };
 // ───────── vídeo ─────────
 let filming = false, film: { blob: Blob; url: string } | null = null;
@@ -289,18 +295,18 @@ const filmBox = $<HTMLDialogElement>('film'), clip = new Clip($<HTMLCanvasElemen
 async function shoot() {
   if (!open || !stage?.first || !trainer || !body) return;
   const mind = trainer.best?.genes ?? open.memories[stage.world]?.mind; if (!mind) return;
-  const name = open.name; shareBox.close(); dropFilm(); $('film-title').textContent = 'Haciendo el vídeo…'; $('film-view').hidden = false; player.hidden = true; button('film-save').hidden = button('film-send').hidden = true;
+  const name = open.name; shareBox.close(); dropFilm(); $('film-title').textContent = T.filming; $('film-view').hidden = false; player.hidden = true; button('film-save').hidden = button('film-send').hidden = true;
   filmBox.showModal(); filming = true; trainer.run(false);
   const blob = await clip.record({ rig: body, world: stage.world, skin: SKINS[skin], name, first: stage.first, best: mind, herd: trainer.sample(12), gens: base + trainer.gen }, p => { $('film-bar').style.transform = `scaleX(${p})`; }).catch(() => null);
   filming = false; trainer?.run(!document.hidden); if (!filmBox.open) return;
-  if (!blob) { $('film-title').textContent = 'No se ha podido hacer el vídeo. Prueba otra vez.'; return; }
+  if (!blob) { $('film-title').textContent = T.filmFailed; return; }
   film = { blob, url: URL.createObjectURL(blob) }; const file = new File([blob], `${name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'bicho'}.mp4`, { type: blob.type });
-  $('film-title').textContent = '¡Listo!'; $('film-view').hidden = true; player.hidden = false; player.src = film.url; player.muted = sound.muted; void player.play().catch(() => { player.muted = true; return player.play(); }).catch(() => { /* esperará a que le den */ }); // sin un clic reciente, algunos solo dejan arrancar en silencio
+  $('film-title').textContent = T.done; $('film-view').hidden = true; player.hidden = false; player.src = film.url; player.muted = sound.muted; void player.play().catch(() => { player.muted = true; return player.play(); }).catch(() => { /* esperará a que le den */ }); // sin un clic reciente, algunos solo dejan arrancar en silencio
   button('film-save').hidden = false; button('film-save').onclick = () => { const a = document.createElement('a'); a.href = film!.url; a.download = file.name; a.click(); };
   button('film-send').hidden = !navigator.canShare?.({ files: [file] }); button('film-send').onclick = () => { navigator.share({ files: [file] }).catch(() => { /* ha cerrado el menú */ }); };
 }
 function dropFilm() { player.pause(); player.removeAttribute('src'); if (film) URL.revokeObjectURL(film.url); film = null; }
-filmBox.onclose = () => { clip.cancel(); dropFilm(); }; button('film-close').onclick = () => filmBox.close(); button('share-film').onclick = shoot; button('share-film').hidden = true; void support().then(ok => { button('share-film').hidden = !ok; });
+filmBox.onclose = () => { clip.cancel(); dropFilm(); }; button('film-close').onclick = () => filmBox.close(); button('share-film').onclick = shoot; button('share-film').hidden = true; void support().then(ok => { button('share-film').hidden = !ok; canFilm = !!ok; });
 
 // ───────── carrera entre todos ─────────
 let derby: Derby | null = null, rows = new Map<string, HTMLLIElement>();
@@ -317,7 +323,7 @@ function startDerby(world: WorldId) {
 /** El bicho de ahora contra los antepasados que marcaron su historia, del primero al último. */
 function startFamily() {
   if (!open || !body || !trainer?.best || !stage) return; const line = trainer.best.line, picks = milestones(line, 6), now = SKINS[skin], name = open.name, r = body; if (picks.length < 2) return;
-  runDerby(stage.world, picks.map((i, k): Entrant => ({ name: i === line.length - 1 ? name : `Generación ${line[i].gen + base}`, rig: r, genes: line[i].genes, skin: between(PAST, now, k / (picks.length - 1)) })), true);
+  runDerby(stage.world, picks.map((i, k): Entrant => ({ name: i === line.length - 1 ? name : T.gen(count(line[i].gen + base)), rig: r, genes: line[i].genes, skin: between(PAST, now, k / (picks.length - 1)) })), true);
 }
 let cast: Entrant[] | null = null; // los antepasados que corren: se guardan para repetir
 function runDerby(world: WorldId, list: Entrant[], family: boolean) {
@@ -331,7 +337,7 @@ function showRanking() {
   derby!.ranking().forEach((p, i) => { const li = rows.get(p.css)!; li.style.transform = `translateY(calc(${i} * var(--row)))`; li.dataset.place = String(i); li.lastElementChild!.textContent = `${metres(p.x)} m`; });
   if (derby!.done && !$('ranking').classList.contains('done')) { $('ranking').classList.add('done'); sound.record(); }
 }
-for (const w of Object.values(WORLDS)) { const b = document.createElement('button'); b.textContent = w.name; b.dataset.world = w.id; b.onclick = () => startDerby(w.id); $('derby-switch').append(b); }
+for (const w of Object.values(WORLDS)) { const b = document.createElement('button'); b.textContent = T.worlds[w.id]; b.dataset.world = w.id; b.onclick = () => startDerby(w.id); $('derby-switch').append(b); }
 button('race-all').onclick = () => { sound.wake(); mine.close(); startDerby(home()); };
 /** Donde más bichos han entrenado. */
 const home = () => (Object.keys(WORLDS) as WorldId[]).map(w => ({ w, n: racers().filter(c => c.memories[w]).length + (stage?.world === w ? 0.5 : 0) })).reduce((a, b) => b.n > a.n ? b : a).w;
@@ -343,7 +349,7 @@ button('derby-close').onclick = () => { if (open) play(open); else blank(); };
 function challenged(): boolean {
   const code = /^#r=([\w-]+)/.exec(location.hash)?.[1]; if (!location.hash.startsWith('#r')) return false;
   history.replaceState(null, '', location.pathname + location.search); const d = code ? decode(code) : null;
-  if (!d) { say('Ese enlace llega roto. Pide que te lo manden otra vez.', 5000); return false; }
+  if (!d) { say(T.badLink, 5000); return false; }
   lab.close(); leave(); for (const el of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) el.close();
   duel = d; keepDuel(); const foe = foeOf(d), mind = { genes: d.genes };
   stage = new Stage(foe.rig, d.world, { best: mind, ready: true, gen: 0, sample: () => [] }, foe.skin, { mind: d.genes, first: d.genes, gens: Math.max(1, d.gens), record: 0 }, sound, () => {});
@@ -396,6 +402,11 @@ function drawSketch(time: number) {
   }
   r.flush(px, !tweaking); r.end();
 }
+/** De dónde viene y a dónde ha llegado: con los metros de la ronda a secas no se ve que mejora. */
+function showMarks() {
+  const box = $('marks'), known = !!trainer && !!stage?.lead && stage.mark > 0.05; box.hidden = !known; if (!known) return;
+  box.children[0].textContent = T.best(metres(stage!.mark)); box.children[1].textContent = T.began(metres(stage!.birth));
+}
 let last = 0, frames = 0, slowFrames = 0, warm = 0;
 function adapt(dt: number) { // si no llega a ~45 fps de forma sostenida, baja la resolución antes que la fluidez
   if (document.hidden || dt > 0.25) { warm = 0; return; }
@@ -410,8 +421,9 @@ function frame(ms: number) {
   else if (stage) {
     stage.update(dt); drawLabels(pen, stage.draw(renderer, time), stage, renderer.width, renderer.height); lab.overlay(pen, stage.camera(renderer.width, renderer.height)); drawShove(); lab.draw(time, dt);
     if (++frames % 3 === 0) {
-      $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = !trainer ? `${stage.gen.toLocaleString('es-ES')} generaciones entrenando` : stage.lead ? `Generación ${stage.gen} · ${trainer.tries.toLocaleString('es-ES')} intentos` : 'Naciendo…';
-      button('dare').disabled = !stage.lead; if (trainer) drawGraph($<HTMLCanvasElement>('graph'), trainer.history); if (trainer && stage.lead && !lab.isOpen) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card(); hint();
+      $('meters').textContent = `${metres(stage.x)} m`; $('gen').textContent = !trainer ? T.gensTrained(count(stage.gen)) : stage.lead ? `${T.gen(count(stage.gen))}${innerWidth < 640 ? '' : ` · ${T.tries(count(trainer.tries))}`}` : T.hatching;
+      showMarks();
+      button('dare').disabled = !stage.lead; if (trainer) drawGraph($<HTMLCanvasElement>('graph'), trainer.history, stage.birth); if (trainer && stage.lead && !lab.isOpen) drawBrain(document.querySelector('#brain canvas')!, stage.lead); card(); hint();
     }
   } else drawSketch(time);
   requestAnimationFrame(frame);
@@ -424,15 +436,16 @@ if (saved.draft) { // puede haber cambios a medias sobre el bicho abierto
   if (!last0 || touched) { strokes = saved.draft.strokes; edits = saved.draft.edits; [lastW, lastH] = saved.draft.size; setSkin(saved.draft.skin in SKINS ? saved.draft.skin : skin); }
 }
 try { const code = localStorage.getItem('bicho:duel'); if (code) duel = decode(code); } catch { /* sin almacenamiento */ }
-fit(); rebuild(); challenged(); requestAnimationFrame(frame);
+fit(); rebuild(); if (!challenged() && last0 && !touched && Object.keys(last0.memories).length) play(last0); // quien vuelve lo encuentra corriendo
+requestAnimationFrame(frame);
 // en segundo plano, el sistema puede quitarle la gráfica a la página: se recarga y se sigue por donde iba
 const RESUME = 'bicho:resume';
 canvas.addEventListener('webglcontextlost', e => {
   e.preventDefault(); const again = performance.now() < 8000; remember(); // si se pierde nada más cargar, recargar sería un bucle
-  if (again) { trainer?.stop(); $('broken').textContent = 'La tarjeta gráfica no responde. Cierra otras pestañas y vuelve a cargar la página.'; $('broken').hidden = false; return; }
+  if (again) { trainer?.stop(); $('broken').textContent = T.gpuLost; $('broken').hidden = false; return; }
   try { if (document.body.dataset.screen === 'train') sessionStorage.setItem(RESUME, '1'); } catch { /* sin almacenamiento */ } location.reload();
 });
-try { if (sessionStorage.getItem(RESUME)) { sessionStorage.removeItem(RESUME); if (open) play(open); } } catch { /* sin almacenamiento */ }
+try { if (sessionStorage.getItem(RESUME)) { sessionStorage.removeItem(RESUME); if (open && !trainer) play(open); } } catch { /* sin almacenamiento */ }
 // en local solo si se pide (?sw), para no dejar una copia vieja pegada a ese puerto
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.search === '?sw')) void navigator.serviceWorker.register('/sw.js').catch(() => { /* sin copia local, pero se juega igual */ });
 
@@ -453,7 +466,7 @@ const FIRST: Record<string, string[]> = { draw: ['#alive', '#undo', '#examples b
 /** Al cambiar de pantalla, lo que tenía el foco desaparece: pasa a la acción principal de la nueva. */
 new MutationObserver(() => requestAnimationFrame(() => {
   const screen = document.body.dataset.screen!, name = $('who').textContent;
-  $('gl').setAttribute('aria-label', screen === 'draw' ? 'Lienzo para dibujar con el ratón o el dedo. Debajo hay bichos ya hechos.' : screen === 'derby' ? cast ? 'Carrera contra sus antepasados' : 'Carrera entre tus bichos' : `${name} ${screen === 'watch' ? 'corriendo' : `aprendiendo a andar en ${PLACE[stage?.world ?? 'llano']}`}`);
+  $('gl').setAttribute('aria-label', screen === 'draw' ? T.ariaDraw : screen === 'derby' ? cast ? T.ariaFamily : T.ariaDerby : screen === 'watch' ? T.ariaRunning(name!) : T.ariaLearning(name!, T.place[stage?.world ?? 'llano']));
   if (!keyed || document.querySelector('dialog[open]') || seen(document.activeElement)) return;
   FIRST[screen]?.flatMap(q => [...document.querySelectorAll<HTMLElement>(q)]).find(seen)?.focus();
 })).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-screen', 'hidden', 'open'] });

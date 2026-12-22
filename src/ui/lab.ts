@@ -1,3 +1,4 @@
+import { count, decimal, T } from '../i18n';
 import { anatomy, describeGene, type Anatomy } from '../core/anatomy';
 import type { Kin } from '../core/evolve';
 import { HIDDEN } from '../core/rig';
@@ -5,7 +6,7 @@ import type { Sim } from '../core/sim';
 import type { Skeleton } from '../core/skeleton';
 import { WORLDS } from '../core/worlds';
 import type { Trainer } from '../train/trainer';
-import { SIDES, TESTS } from '../core/tough';
+import { TESTS } from '../core/tough';
 import type { Answer, Ask } from '../train/probe';
 import type { Camera } from '../view/renderer';
 import { metres, type Stage } from '../view/stage';
@@ -16,10 +17,9 @@ const LIMBS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300',
 const INK = '#f2fffb', SOFT = '#b4d6d6', GRID = 'rgba(255,255,255,.12)', FONT = '"Fredoka Variable", sans-serif';
 const POS: [number, number, number] = [255, 212, 94], NEG: [number, number, number] = [120, 190, 255], MID: [number, number, number] = [70, 96, 104];
 const rgba = (c: number[], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-const signed = (v: number) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2).replace('.', ',');
-const num = (v: number, d = 1) => v.toFixed(d).replace('.', ',');
+const signed = (v: number) => (v < 0 ? '−' : '+') + decimal(Math.abs(v), 2);
+const num = decimal;
 const ORIGIN = '#f2fffb', KINDS: Record<Kin['kind'], string> = { azar: ORIGIN, guardado: ORIGIN, cambio: '#ffd45e', cruce: '#ff7fae' };
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
 
 type Tab = 'cerebro' | 'pasos' | 'evolucion' | 'familia';
@@ -111,8 +111,8 @@ export class Lab {
   }
   /** Cuántos empujones aguanta y por dónde flojea, medido en segundo plano. */
   private grit() {
-    if (!this.answer) return ' Midiendo cuánto aguanta…'; const h = this.answer.held; if (!h) return ''; const add = (a: number[]) => a.reduce((p, q) => p + q, 0), was = this.stage!.rival && this.answer.before, sum = add(h), low = Math.min(...h);
-    return ` Aguanta ${sum} de ${h.length * TESTS} empujones${was ? ` (antes del retoque, ${add(was)})` : ''}${low === TESTS ? ': no hay quien lo tumbe.' : sum ? `; lo que peor lleva es que lo empujen ${SIDES[h.indexOf(low)][0]}.` : '.'}`;
+    if (!this.answer) return ` ${T.testing}`; const h = this.answer.held; if (!h) return ''; const add = (a: number[]) => a.reduce((p, q) => p + q, 0), was = this.stage!.rival && this.answer.before, sum = add(h), low = Math.min(...h);
+    return ` ${T.endures(sum, h.length * TESTS, was ? add(was) : null)}${low === TESTS ? T.unbeatable : sum ? T.worst(T.sides[h.indexOf(low)]) : '.'}`;
   }
   private loss(u: number) { return this.answer ? this.answer.whole - this.answer.without[u] : null; }
   private muted(u: number) { return !!this.stage?.trial?.mute?.[u]; }
@@ -131,58 +131,58 @@ export class Lab {
   }
 
   // ───────── palabras ─────────
-  private name(u: number) { const { IN } = this.stage!.rig, b = this.body!; return u < IN ? b.senses[u] : u < IN + HIDDEN ? `Neurona ${u - IN + 1}` : b.joints[u - IN - HIDDEN].name; }
+  private name(u: number) { const { IN } = this.stage!.rig, b = this.body!; return u < IN ? b.senses[u] : u < IN + HIDDEN ? T.neuron(u - IN + 1) : b.joints[u - IN - HIDDEN].name; }
   private wIn(h: number, i: number) { return this.stage!.lead!.genes[h * (this.stage!.rig.IN + 1) + i]; }
   private wOut(j: number, h: number) { return this.stage!.lead!.genes[HIDDEN * (this.stage!.rig.IN + 1) + j * (HIDDEN + 1) + h]; }
   private top(n: number, f: (i: number) => number) { return Array.from({ length: n }, (_, i) => i).sort((a, b) => f(b) - f(a)).slice(0, 2); }
   private explain(u: number): string {
-    const { IN, J } = this.stage!.rig, both = (a: number[], n: (i: number) => string) => a.map(n).join(' y ');
-    const heard = (h: number) => this.top(IN, i => Math.abs(this.wIn(h, i)) * this.useIn[i]).map(i => lower(this.body!.senses[i])).join(' y ');
-    const what = u < IN ? `Lo usan sobre todo ${both(this.top(HIDDEN, h => Math.abs(this.wIn(h, u))), h => `la neurona ${h + 1}`)}.`
-      : u < IN + HIDDEN ? `Escucha sobre todo ${heard(u - IN)}. Mueve ${both(this.top(J, j => Math.abs(this.wOut(j, u - IN))), j => lower(this.body!.joints[j].name))}.`
-      : `Le dan órdenes sobre todo ${both(this.top(HIDDEN, h => Math.abs(this.wOut(u - IN - HIDDEN, h)) * this.useHid[h]), h => `la neurona ${h + 1}`)}.`;
-    const l = this.loss(u), cost = l === null ? 'Midiendo cuánto hace falta…' : l > 0.3 ? `Sin esto corre ${metres(l)} m menos.` : l < -0.3 ? `Sin esto correría ${metres(-l)} m más.` : 'Si falta, casi no se nota.';
+    const { IN, J } = this.stage!.rig, both = (a: number[], n: (i: number) => string) => a.map(n).join(T.and);
+    const heard = (h: number) => this.top(IN, i => Math.abs(this.wIn(h, i)) * this.useIn[i]).map(i => lower(this.body!.senses[i])).join(T.and);
+    const what = u < IN ? T.usedBy(both(this.top(HIDDEN, h => Math.abs(this.wIn(h, u))), h => T.theNeuron(h + 1)))
+      : u < IN + HIDDEN ? T.hears(heard(u - IN), both(this.top(J, j => Math.abs(this.wOut(j, u - IN))), j => lower(this.body!.joints[j].name)))
+      : T.ordered(both(this.top(HIDDEN, h => Math.abs(this.wOut(u - IN - HIDDEN, h)) * this.useHid[h]), h => T.theNeuron(h + 1)));
+    const l = this.loss(u), cost = l === null ? T.measuring : l > 0.3 ? T.lossMore(metres(l)) : l < -0.3 ? T.lossLess(metres(-l)) : T.lossNone;
     return `${what} ${cost}`;
   }
   private write() {
     const s = this.stage!, r = s.rig, u = this.focus, off = s.trial?.mute ? s.trial.mute.reduce((a, b) => a + b, 0) : 0; let title = '', text = ''; const actions: [string, () => void][] = [];
     if (this.tab === 'cerebro') {
-      const race = s.trialDelta === null ? 'Corre contra el mismo cerebro entero.' : `Ha quedado a ${metres(Math.abs(s.trialDelta))} m ${s.trialDelta < 0 ? 'por detrás' : 'por delante'} del cerebro entero.`;
-      if (u >= 0 && this.muted(u)) { title = `${this.name(u)}: ${off > 1 ? `apagado, con ${off - 1} más` : 'apagado'}`; text = race; }
+      const race = s.trialDelta === null ? T.racesWhole : (s.trialDelta < 0 ? T.wholeBehind : T.wholeAhead)(metres(Math.abs(s.trialDelta)));
+      if (u >= 0 && this.muted(u)) { title = `${this.name(u)}: ${off > 1 ? T.offMore(off - 1) : T.off}`; text = race; }
       else if (u >= 0) { title = this.name(u); text = this.explain(u); }
-      else if (off) { title = off === 1 ? '1 pieza apagada' : `${off} piezas apagadas`; text = race; }
-      else if (s.react && s.react.some(v => v > 0.02)) { const v = s.react, all = Array.from(v, (_, i) => i).sort((a, b) => v[b] - v[a]).slice(0, 3).map(i => this.name(i)); title = 'Reaccionando al empujón'; text = `Lo que más ha cambiado frente a su gemelo sin empujar: ${lower(all[0])}, ${lower(all[1])} y ${lower(all[2])}.`; }
-      else { title = `${(r.IN * HIDDEN + HIDDEN * r.J).toLocaleString('es-ES')} conexiones`; text = 'Toca una pieza para saber qué hace, y apágala a ver qué pasa. El anillo mide los metros que se pierden sin ella.'; }
-      if (this.pinned >= 0) { const p = this.pinned; actions.push([this.muted(p) ? 'Encender' : 'Apagar', () => this.flip(p)]); }
-      if (off) actions.push(['Encender todo', () => s.experiment(null)]);
+      else if (off) { title = T.piecesOff(off); text = race; }
+      else if (s.react && s.react.some(v => v > 0.02)) { const v = s.react, all = Array.from(v, (_, i) => i).sort((a, b) => v[b] - v[a]).slice(0, 3).map(i => this.name(i)); title = T.reacting; text = T.reacted(lower(all[0]), lower(all[1]), lower(all[2])); }
+      else { title = T.links(count(r.IN * HIDDEN + HIDDEN * r.J)); text = T.linksHelp; }
+      if (this.pinned >= 0) { const p = this.pinned; actions.push([this.muted(p) ? T.turnOn : T.turnOff, () => this.flip(p)]); }
+      if (off) actions.push([T.allOn, () => s.experiment(null)]);
     } else if (this.tab === 'pasos') {
       const n = Math.max(1, this.speed.length), mean = (a: number[]) => a.reduce((p, q) => p + q, 0) / n, legs = this.body!.limbs.map((l, i) => l.leg ? i : -1).filter(i => i >= 0);
       let steps = 0, air = 0; this.feet.forEach((f, k) => { if (!f.some(v => v)) air++; for (const i of legs) if (k && f[i] && !this.feet[k - 1][i]) steps++; });
-      title = `${num(Math.max(0, mean(this.speed)))} m/s`; text = `${num(steps / n * 60)} pasos por segundo · ${Math.round(air / n * 100)} % del tiempo sin apoyar ninguna punta · ${Math.round(mean(this.level.map(Math.abs)) * 57.3)}° de inclinación media.${this.grit()}`;
+      title = `${num(Math.max(0, mean(this.speed)))} m/s`; text = T.gait(num(steps / n * 60), Math.round(air / n * 100), Math.round(mean(this.level.map(Math.abs)) * 57.3)) + this.grit();
     } else if (this.tab === 'familia') {
       const l = this.trainer!.best?.line ?? [], k = this.kin, i = k ? l.indexOf(k) : -1, past = s.trial?.era ? s.trial : null;
       if (k && i >= 0) {
-        const up = l[i - 1], gain = up ? k.distance - up.distance : 0, how = gain > 0.05 ? `Corre ${metres(gain)} m más que su antepasado.` : gain < -0.05 ? `Corre ${metres(-gain)} m menos: no todos los pasos son hacia delante.` : 'Corre casi lo mismo.';
-        title = `Generación ${s.base + k.gen}: ${metres(k.distance)} m`;
-        text = k.kind === 'azar' ? 'Nació con un cerebro al azar. De aquí viene toda la familia.' : k.kind === 'guardado' ? 'Llegó sabiendo lo que aprendió otro día.' : k.gap ? `${how.replace('su antepasado', 'el anterior del mapa')} Entre los dos hubo ${k.gap} más.` : k.kind === 'cruce' ? `Mezcla de dos: uno hacía ${metres(up?.distance ?? 0)} m y el otro ${metres(k.mate ?? 0)}. ${how}` : `Nació con ${plural(k.changed, 'gen cambiado', 'genes cambiados')}. ${how}`;
-        if (past?.genes !== k.genes) actions.push(['Verlo correr', () => s.rewind(k.genes, s.base + k.gen)]);
+        const up = l[i - 1], gain = up ? k.distance - up.distance : 0, how = gain > 0.05 ? T.kinMore(metres(gain), !!k.gap) : gain < -0.05 ? T.kinLess(metres(-gain)) : T.kinSame;
+        title = T.kinTitle(s.base + k.gen, metres(k.distance));
+        text = k.kind === 'azar' ? T.kinRandom : k.kind === 'guardado' ? T.kinSaved : k.gap ? `${how} ${T.kinGap(k.gap)}` : k.kind === 'cruce' ? `${T.kinCross(metres(up?.distance ?? 0), metres(k.mate ?? 0))} ${how}` : `${T.kinChanged(k.changed)} ${how}`;
+        if (past?.genes !== k.genes) actions.push([T.watchRun, () => s.rewind(k.genes, s.base + k.gen)]);
       } else {
         const n = (q: Kin['kind']) => l.filter(a => a.kind === q).length, hops = l.filter((a, j) => j && a.group !== l[j - 1].group).length;
-        const lost = l.reduce((a, b) => a + (b.gap ?? 0), 0); title = plural(l.length + lost, 'generación de familia', 'generaciones de familia').replace(/^1 .*/, 'El primero de su familia'); const parts = [[n('cambio'), 'mutación', 'mutaciones'], [n('cruce'), 'cruce', 'cruces'], [hops, 'mudanza de grupo', 'mudanzas de grupo']].filter(q => q[0]).map(q => plural(...q as [number, string, string]));
-        if (l.length > 1 && this.onFamily) actions.push(['Carrera de todos', this.onFamily]);
-        text = lost ? `Aquí están los ${l.length} que más cambiaron la marca. Toca a uno para conocerlo.` : `${parts.length ? `${parts.join(', ').replace(/, ([^,]*)$/, ' y $1')} hasta el de ahora. ` : ''}Toca a un antepasado para conocerlo.`;
+        const lost = l.reduce((a, b) => a + (b.gap ?? 0), 0); title = T.kinCount(l.length + lost); const parts = ([[n('cambio'), T.mutations], [n('cruce'), T.crosses], [hops, T.moves]] as const).filter(q => q[0]).map(([q, say]) => say(q));
+        if (l.length > 1 && this.onFamily) actions.push([T.raceKin, this.onFamily]);
+        text = lost ? T.kinThinned(l.length) : `${parts.length ? `${T.untilNow(parts.join(', ').replace(/, ([^,]*)$/, `${T.and}$1`))} ` : ''}${T.tapKin}`;
       }
-      if (past) actions.push(['Volver al de ahora', () => s.experiment(null)]);
+      if (past) actions.push([T.backToNow, () => s.experiment(null)]);
     } else {
       const t = this.trainer!, first = s.first, best = t.best?.genes; let same = 0; if (first && best) for (let k = 0; k < best.length; k++) if (best[k] === first[k]) same++;
       const past = s.trial?.era ? s.trial : null, c = t.champions[this.era];
       if (past) {
-        title = `Generación ${past.era} contra la de ahora`; text = s.trialDelta === null ? 'El fantasma es el mejor de ahora.' : `La de entonces se queda a ${metres(Math.abs(s.trialDelta))} m ${s.trialDelta < 0 ? 'por detrás' : 'por delante'}.`;
-        actions.push(['Volver al de ahora', () => s.experiment(null)]);
+        title = T.eraVsNow(past.era); text = s.trialDelta === null ? T.ghostIsNow : (s.trialDelta < 0 ? T.eraBehind : T.eraAhead)(metres(Math.abs(s.trialDelta)));
+        actions.push([T.backToNow, () => s.experiment(null)]);
       }
-      if (c && past?.era !== s.base + c.gen) { if (!past) { title = `El mejor de la generación ${s.base + c.gen}`; text = `Hacía ${metres(c.distance)} m en 10 segundos.`; } actions.unshift(['Verlo correr', () => s.rewind(c.genes, s.base + c.gen)]); }
+      if (c && past?.era !== s.base + c.gen) { if (!past) { title = T.bestOf(s.base + c.gen); text = T.did(metres(c.distance)); } actions.unshift([T.watchRun, () => s.rewind(c.genes, s.base + c.gen)]); }
       const key = title + text + actions.map(a => a[0]); if (c || past) { this.put(title, text, actions, key); return; }
-      title = `${r.genes} genes`; text = `El mejor conserva ${best ? Math.round(same / best.length * 100) : 100} % de los del primer intento. Cada cuadro es uno. Toca la curva para volver a ver a un campeón antiguo.`;
+      title = T.genes(r.genes); text = T.genesHelp(best ? Math.round(same / best.length * 100) : 100);
     }
     this.put(title, text, actions, title + text + actions.map(a => a[0]));
   }
@@ -242,7 +242,7 @@ export class Lab {
       return { x: xs[l], y: top + (i + 0.5) * row, r: l === 1 ? Math.min(11, row * 0.3) : Math.max(2.5, Math.min(7, row / 2 - 5)) };
     };
     const P = this.spots = Array.from({ length: n }, (_, u) => at(u)), f = this.focus;
-    this.text('Siente', xs[0], 10, 14, INK, 'center', 600); this.text('Piensa', xs[1], 10, 14, INK, 'center', 600); this.text('Mueve', xs[2], 10, 14, INK, 'center', 600);
+    this.text(T.feels, xs[0], 10, 14, INK, 'center', 600); this.text(T.thinks, xs[1], 10, 14, INK, 'center', 600); this.text(T.does2, xs[2], 10, 14, INK, 'center', 600);
     if (this.ready !== this.shown) this.prepare(time);
     g.drawImage(this.layer, 0, 0, this.layer.width / Math.min(2, devicePixelRatio || 1), this.layer.height / Math.min(2, devicePixelRatio || 1)); this.wires(g, false, time); g.lineCap = 'round';
     const all = this.answer ? Math.max(1, Math.abs(this.answer.whole)) : 1;
@@ -262,15 +262,15 @@ export class Lab {
     };
     if (H / IN >= 12.5) for (let u = 0; u < IN; u++) label(u, false);
     else {
-      for (const [a, b, t] of [[0, 3, 'Ritmo'], [4, 5, 'Equilibrio'], [6, 7, 'Apoyos'], [8, 9, 'Cuesta'], [10, IN - 1, 'Ángulos']] as const) { const x = xs[0] - 14; g.strokeStyle = GRID; g.lineWidth = 2; g.beginPath(); g.moveTo(x, P[a].y - 3); g.lineTo(x, P[b].y + 3); g.stroke(); this.text(t, x - 6, (P[a].y + P[b].y) / 2, 12, SOFT, 'right'); }
+      for (const [a, b, t] of [[0, 3, T.groups[0]], [4, 5, T.groups[1]], [6, 7, T.groups[2]], [8, 9, T.groups[3]], [10, IN - 1, T.groups[4]]] as const) { const x = xs[0] - 14; g.strokeStyle = GRID; g.lineWidth = 2; g.beginPath(); g.moveTo(x, P[a].y - 3); g.lineTo(x, P[b].y + 3); g.stroke(); this.text(t, x - 6, (P[a].y + P[b].y) / 2, 12, SOFT, 'right'); }
     }
     if (H / J >= 12.5) for (let j = 0; j < J; j++) label(IN + HIDDEN + j, true);
   }
 
   private drawSteps(w: number, h: number) {
     const g = this.g, rows = this.body!.limbs.map((l, i) => ({ l, i, js: this.body!.joints.map((j, k) => j.limb === i ? k : -1).filter(k => k >= 0) })).filter(r => r.js.length), left = 78, right = w - 10, top = 26, bottom = h - 24, H = Math.min(96, (bottom - top) / rows.length), band = H < 56 ? 4 : 7, X = (k: number) => right - (this.muscles.length - 1 - k) / SPAN * (right - left);
-    this.text(this.stage!.twin ? 'Blanco: lo que haría la cadera sin el empujón.' : 'Líneas: fuerza de cada músculo. Banda: la punta toca el suelo.', w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
-    const end = top + H * rows.length; for (let s = 0; s <= 5; s++) { const x = right - s / 5 * (right - left); g.fillStyle = GRID; g.fillRect(x, top, 1, end - top); this.text(s ? `−${s} s` : 'ahora', x, end + 12, 12, SOFT, s ? 'center' : 'right'); }
+    this.text(this.stage!.twin ? T.whiteLine : T.stepsHelp, w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
+    const end = top + H * rows.length; for (let s = 0; s <= 5; s++) { const x = right - s / 5 * (right - left); g.fillStyle = GRID; g.fillRect(x, top, 1, end - top); this.text(s ? `−${s} s` : T.now, x, end + 12, 12, SOFT, s ? 'center' : 'right'); }
     rows.forEach(({ l, i, js }, r) => {
       const y = top + r * H, mid = y + (H - band * 2) / 2, amp = (H - band * 2 - (H < 56 ? 3 : 10)) / 2, // con poco sitio, la banda del suelo adelgaza y las líneas aprovechan casi toda la fila
          c = this.color(i); g.fillStyle = c; g.beginPath(); g.arc(6, mid, 5, 0, 7); g.fill(); this.text(l.name, 18, mid, 14, INK, 'left', 600);
@@ -279,10 +279,10 @@ export class Lab {
       js.forEach((j, k) => { g.strokeStyle = c; g.globalAlpha = k ? 0.6 : 1; g.lineWidth = k ? 1.5 : 2.5; if (k > 1) g.setLineDash([4, 4]); g.beginPath(); this.muscles.forEach((m, t) => g.lineTo(X(t), mid - m[j] * amp)); g.stroke(); g.setLineDash([]); }); g.globalAlpha = 1;
       g.fillStyle = c; let from = -1; for (let t = 0; t <= this.feet.length; t++) { const on = t < this.feet.length && this.feet[t][i]; if (on && from < 0) from = t; if (!on && from >= 0) { g.beginPath(); g.roundRect(X(from), y + H - band * 1.7, Math.max(3, X(t - 1) - X(from)), band, band / 2); g.fill(); from = -1; } }
     });
-    for (const k of this.hits) { const x = X(this.muscles.length - 1 - k); g.fillStyle = '#ffd45e'; g.fillRect(x - 1, top, 2, end - top); this.text('empujón', Math.max(left + 28, Math.min(right - 28, x)), top - 6, 12, '#ffd45e', 'center', 600); }
+    for (const k of this.hits) { const x = X(this.muscles.length - 1 - k); g.fillStyle = '#ffd45e'; g.fillRect(x - 1, top, 2, end - top); this.text(T.aPush, Math.max(left + 28, Math.min(right - 28, x)), top - 6, 12, '#ffd45e', 'center', 600); }
     const m = this.mouse; if (m && m.x > left && m.x < right && m.y > top && m.y < end) {
       const k = this.muscles.length - 1 - Math.round((right - m.x) / (right - left) * SPAN), row = rows[Math.floor((m.y - top) / H)]; g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(m.x, top, 1, end - top);
-      if (k >= 0 && row) this.tip([`${row.l.name}, hace ${num((this.muscles.length - 1 - k) / 60)} s`, ...row.js.map(j => `${this.body!.joints[j].name.split(' · ')[0]}: ${signed(this.muscles[k][j])}`), this.feet[k][row.i] ? 'Tocando el suelo' : 'En el aire'], m.x, m.y, w, h);
+      if (k >= 0 && row) this.tip([T.ago(row.l.name, num((this.muscles.length - 1 - k) / 60)), ...row.js.map(j => `${this.body!.joints[j].name.split(' · ')[0]}: ${signed(this.muscles[k][j])}`), this.feet[k][row.i] ? T.touching : T.inAir], m.x, m.y, w, h);
     }
   }
 
@@ -290,7 +290,7 @@ export class Lab {
   private readonly mist = document.createElement('canvas'); private span = { N: 10, max: 2, until: 0, key: '' };
   private drawEvolution(w: number, h: number, dt: number) {
     const g = this.g, t = this.trainer!, cloud = t.cloud, hist = t.history, left = 40, right = w - 12, top = 26, cols = Math.max(24, Math.floor((w - 4) / 13)), genes = t.best?.genes, rowsN = Math.ceil(this.stage!.rig.genes / cols), cell = Math.min(14, (w - 4) / cols), dna = Math.min(h * 0.42, rowsN * cell), ch = dna / rowsN, bottom = h - dna - 46;
-    this.text('Cada punto, un intento. La línea, el que va ganando.', w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
+    this.text(T.dots, w < 520 ? 0 : left, 10, w < 520 ? 11 : 13);
     const key = `${w} ${h} ${this.stage!.world}`, now = performance.now(), stale = now > this.span.until || key !== this.span.key; if (stale) this.span = { N: Math.max(10, hist.length), max: Math.max(2, ...hist, ...cloud.slice(-1).flat()) * 1.08, until: now + 300, key };
     const { N, max } = this.span, min = -max * 0.18, X = (k: number) => left + (k + 0.5) / N * (right - left), Y = (v: number) => bottom - (Math.max(min, v) - min) / (max - min) * (bottom - top);
     const step = max > 24 ? 10 : max > 9 ? 5 : max > 4 ? 2 : 1; for (let v = 0; v < max; v += step) { g.fillStyle = GRID; g.fillRect(left, Y(v), right - left, 1); this.text(`${v} m`, left - 6, Y(v), 12, SOFT, 'right'); }
@@ -303,7 +303,7 @@ export class Lab {
     g.strokeStyle = '#ffd45e'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); hist.forEach((v, k) => { if (k < N) g.lineTo(X(k), Y(v)); }); g.stroke();
     this.plot = { left, right, top, bottom, n: N }; const running = this.stage!.trial?.era ?? 0;
     t.champions.forEach((c, i) => { const on = i === this.era, live = running === this.stage!.base + c.gen, x = X(Math.min(N, c.gen) - 1), y = Y(c.distance); g.fillStyle = '#061c26'; g.beginPath(); g.arc(x, y, on || live ? 9 : 5, 0, 7); g.fill(); g.fillStyle = live ? INK : '#ffd45e'; g.beginPath(); g.arc(x, y, on || live ? 6.5 : 3.5, 0, 7); g.fill(); });
-    this.text(`generación ${this.stage!.base + 1}`, left, bottom + 13, 12); this.text(`${this.stage!.base + hist.length}`, right, bottom + 13, 12, SOFT, 'right');
+    this.text(T.genLow(this.stage!.base + 1), left, bottom + 13, 12); this.text(`${this.stage!.base + hist.length}`, right, bottom + 13, 12, SOFT, 'right');
     // ADN: azul frena, amarillo empuja; destella lo que acaba de cambiar
     if (!genes) return; if (this.genes !== genes) { if (this.genes) for (let k = 0; k < genes.length; k++) if (genes[k] !== this.genes[k]) this.flash[k] = 1; this.genes = genes; }
     const y0 = h - dna - 2, m = this.mouse; genes.forEach((v, k) => {
@@ -312,17 +312,17 @@ export class Lab {
     });
     if (!m) return;
     const k = Math.floor((m.y - y0) / ch) * cols + Math.floor((m.x - 2) / cell);
-    if (m.y >= y0 && m.x < 2 + cols * cell && k >= 0 && k < genes.length) { g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(1 + (k % cols) * cell, y0 - 1 + Math.floor(k / cols) * ch, cell + 0.5, ch + 0.5); this.tip([describeGene(k, this.stage!.rig, this.body!, HIDDEN), `Peso: ${signed(genes[k])}`], m.x, m.y, w, h); }
+    if (m.y >= y0 && m.x < 2 + cols * cell && k >= 0 && k < genes.length) { g.strokeStyle = INK; g.lineWidth = 2; g.strokeRect(1 + (k % cols) * cell, y0 - 1 + Math.floor(k / cols) * ch, cell + 0.5, ch + 0.5); this.tip([describeGene(k, this.stage!.rig, this.body!, HIDDEN), T.weight(signed(genes[k]))], m.x, m.y, w, h); }
     else if (m.x > left && m.x < right && m.y > top && m.y < bottom) {
-      const q = Math.min(hist.length - 1, Math.max(0, Math.floor((m.x - left) / (right - left) * N))), all = (cloud[q] ?? []).slice().sort((a, b) => a - b); if (hist.length) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(X(q), top, 1, bottom - top); this.tip([`Generación ${this.stage!.base + q + 1}`, `Va ganando: ${metres(hist[q])} m`, ...(all.length ? [`Intento típico: ${num(all[all.length >> 1])} m`] : [])], m.x, m.y, w, h); }
+      const q = Math.min(hist.length - 1, Math.max(0, Math.floor((m.x - left) / (right - left) * N))), all = (cloud[q] ?? []).slice().sort((a, b) => a - b); if (hist.length) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(X(q), top, 1, bottom - top); this.tip([T.gen(count(this.stage!.base + q + 1)), T.winning(metres(hist[q])), ...(all.length ? [T.typical(num(all[all.length >> 1]))] : [])], m.x, m.y, w, h); }
     }
   }
   private drawFamily(w: number, h: number, dt: number) {
     const g = this.g, s = this.stage!, t = this.trainer!, line = t.best?.line ?? [], small = w < 520, left = small ? 54 : 74, right = w - 12, top = 28; if (!line.length) return;
-    let lx = 0; for (const [c, name] of [[ORIGIN, 'Origen'], [KINDS.cambio, 'Mutación'], [KINDS.cruce, 'Cruce de dos']]) { g.fillStyle = c; g.beginPath(); g.arc(lx + 5, 10, 4.5, 0, 7); g.fill(); this.text(name, lx + 15, 10, small ? 12 : 13); lx += g.measureText(name).width + 34; }
+    let lx = 0; for (const [c, name] of [[ORIGIN, T.origin], [KINDS.cambio, T.mutation], [KINDS.cruce, T.cross]]) { g.fillStyle = c; g.beginPath(); g.arc(lx + 5, 10, 4.5, 0, 7); g.fill(); this.text(name, lx + 15, 10, small ? 12 : 13); lx += g.measureText(name).width + 34; }
     // el mapa: un carril por grupo, y la línea que lleva hasta el de ahora saltando de uno a otro
     const groups = Math.max(1, t.groups, ...line.map(k => k.group + 1)), lane = Math.min(26, h * 0.4 / groups), step = Math.min(46, (right - left - 44) / Math.max(1, line.length - 1)), Y = (i: number) => top + (i + 0.5) * lane, end = top + groups * lane;
-    for (let i = 0; i < groups; i++) { g.fillStyle = GRID; g.fillRect(left, Y(i), right - left, 1); if (lane >= 13 || i % 2 === 0) this.text(small ? `Gr. ${i + 1}` : `Grupo ${i + 1}`, left - 8, Y(i), 12, SOFT, 'right'); }
+    for (let i = 0; i < groups; i++) { g.fillStyle = GRID; g.fillRect(left, Y(i), right - left, 1); if (lane >= 13 || i % 2 === 0) this.text((small ? T.groupShort : T.group)(i + 1), left - 8, Y(i), 12, SOFT, 'right'); }
     // a la misma distancia unos de otros: casi todos nacen al principio y por fechas saldrían amontonados
     this.knots = line.map((k, i) => ({ x: left + 12 + i * step, y: Y(k.group), k }));
     g.lineCap = g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,212,94,.6)'; g.lineWidth = 2.5; g.beginPath();
@@ -334,7 +334,7 @@ export class Lab {
       g.fillStyle = '#061c26'; g.beginPath(); g.arc(p.x, p.y, r + 1.5, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
       if (p.k === this.kin) { g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x, p.y, r + 5, 0, 7); g.stroke(); }
     });
-    let free = -1e9; this.knots.forEach((p, i) => { if (p.x - free < (i ? 34 : 0) || (i && i < line.length - 1 && tip.x - p.x < 34)) return; free = p.x + (i ? 0 : 30); this.text(i ? `${s.base + p.k.gen}` : `gen. ${s.base + p.k.gen}`, p.x, end + 10, 12, SOFT, 'center'); });
+    let free = -1e9; this.knots.forEach((p, i) => { if (p.x - free < (i ? 34 : 0) || (i && i < line.length - 1 && tip.x - p.x < 34)) return; free = p.x + (i ? 0 : 30); this.text(i ? `${s.base + p.k.gen}` : `${T.genShort} ${s.base + p.k.gen}`, p.x, end + 10, 12, SOFT, 'center'); });
     // la carrera: los mismos diez segundos, vistos en antepasados cada vez mejores
     const y0 = end + 24, count = Math.max(2, Math.min(5, Math.floor((h - y0) / 44))), run = this.relay ??= new Relay(s.rig, WORLDS[s.world]);
     if (!run.runners.length || run.update(dt)) run.start(milestones(line, count).map(i => line[i]));
@@ -344,7 +344,7 @@ export class Lab {
       const base = y0 + (i + 1) * H - 8, [cx] = sim.center(), px = a + Math.max(-0.4, cx) * S, on = kin === this.kin;
       if (on) { g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.roundRect(0, base + 6 - H, w, H - 2, 8); g.fill(); }
       g.fillStyle = 'rgba(120,230,220,.4)'; g.fillRect(left, base, right - left, 1.5); g.fillStyle = 'rgba(255,212,94,.3)'; if (cx > 0) g.fillRect(a, base, px - a, 3);
-      this.text('gen.', left - 8, base - 22, 11, SOFT, 'right'); this.text(`${s.base + kin.gen}`, left - 8, base - 8, 14, INK, 'right', 600); this.text(`${metres(cx)} m`, right, base - 12, small ? 13 : 15, sim.fallen ? '#ff9fb2' : INK, 'right', 600);
+      this.text(T.genShort, left - 8, base - 22, 11, SOFT, 'right'); this.text(`${s.base + kin.gen}`, left - 8, base - 8, 14, INK, 'right', 600); this.text(`${metres(cx)} m`, right, base - 12, small ? 13 : 15, sim.fallen ? '#ff9fb2' : INK, 'right', 600);
       // el terreno se estira en llano: cada punto, a su altura sobre el suelo que tiene debajo
       const at = (n: number) => [px + (sim.x[n] - cx) * K, base - (world.ground(sim.x[n]) - sim.y[n]) * K] as const, trace = (ids: ArrayLike<number>) => { g.beginPath(); for (let q = 0; q < ids.length; q++) g.lineTo(...at(ids[q])); };
       for (const c of rig.sk.chains) if (c.closed) { trace(c.ids); g.closePath(); g.fillStyle = 'rgba(120,230,220,.22)'; g.fill(); g.strokeStyle = INK; g.lineWidth = 1.5; g.stroke(); }

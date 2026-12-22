@@ -10,6 +10,17 @@ export function milestones(line: Kin[], count: number): number[] {
   out.add(last); return [...out].sort((a, b) => a - b);
 }
 
+/**
+ * Las etapas que se enseñan nada más nacer: unos pocos campeones, cada uno llega más lejos que el anterior, y el último es el de ahora.
+ * Se eligen hacia atrás desde él: al principio, alguno llega lejos dando volteretas, y con ese por delante parecería que aprender a andar es ir a peor.
+ */
+export function childhood<T extends { distance: number }>(champions: T[], birth: number, count = 4): T[] {
+  const from = Math.max(0, birth), best = champions.at(-1); if (!best || best.distance <= from + 0.5) return [];
+  const up = [best]; for (const c of [...champions].reverse()) if (c.distance > from + 0.5 && c.distance < up[0].distance - 0.5) up.unshift(c);
+  const out: T[] = []; for (let k = 1; k < count; k++) { const c: T = up.find(u => u.distance >= from + (best.distance - from) * k / count)!; if (c !== best && !out.includes(c)) out.push(c); }
+  return [...out, best];
+}
+
 /** Para guardar: como mucho `max`, quitando los que apenas cambiaron la marca. El primero y el último se quedan siempre. */
 export function thin(line: Kin[], max = 60): Kin[] {
   const out = line.map(k => ({ ...k }));

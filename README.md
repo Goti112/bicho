@@ -1,56 +1,71 @@
 # Bicho
 
-Dibuja un bicho y mira cómo aprende a andar.
+**Draw a creature and watch it learn to walk.**
 
-![Un bicho corriendo en el Llano](public/portada.jpg)
+![A hand-drawn creature falls over, then learns to run](.github/demo.webp)
 
-Un círculo es un cuerpo y las líneas son patas. El dibujo se convierte en un esqueleto con músculos y un cerebro pequeño que empieza al azar. En unos segundos pasa de caerse a correr. Todo ocurre en el navegador: no hay servidor, cuentas ni base de datos.
+*Bicho* is Spanish for "critter". A circle is a body and lines are legs. Your doodle becomes a skeleton with muscles and a tiny brain that starts out random. Within seconds it goes from falling over to running. Everything happens in your browser: no server, no accounts, no database.
 
-## Qué se puede hacer
+[Español](README.es.md)
 
-- **Entrenar** en cuatro mundos: Llano, Montaña, Hielo y Luna.
-- **Retocar** el cuerpo sin que olvide lo aprendido, y comparar con el de antes.
-- **Abrir el laboratorio:** ver el cerebro en directo, apagar neuronas o músculos, seguir la evolución y verlo correr contra sus propios antepasados.
-- **Empujarlo** con el dedo y ver si se levanta, qué le ha costado frente a su gemelo sin empujar y qué partes del cerebro han reaccionado.
-- **Retar** a alguien con un enlace que lleva dentro el bicho entero, o hacer un vídeo vertical con sonido.
-- **Jugar sin conexión** e instalarlo como aplicación, una vez publicado con https.
+## What you can do
 
-## Cómo funciona
+- **Train** in four worlds: Plains, Mountain, Ice and Moon.
+- **See it learn:** its first stages play back right after birth, and its first try runs alongside it as a ghost.
+- **Tweak** the body without wiping what it learned, and compare it with the old one.
+- **Open the lab:** watch the brain live, switch off neurons or muscles, follow its evolution and race it against its own ancestors.
+- **Push it** and see whether it gets back up, what that cost it, and which parts of the brain reacted.
+- **Challenge someone** with a link that carries the whole creature, or export a vertical video with sound.
+- **Play offline**, and install it as an app.
 
-| Pieza | Qué hace | Dónde |
+It speaks English and Spanish.
+
+## How it works
+
+| Piece | What it does | Where |
 |---|---|---|
-| Del garabato al esqueleto | Distingue cuerpos de patas, busca las rodillas y une las piezas | `src/core/skeleton.ts`, `rig.ts` |
-| Física | Barras rígidas y músculos resueltos por posición, 4 subpasos a 60 Hz | `src/core/sim.ts` |
-| Física rápida | Lo mismo en WebAssembly SIMD, de dos en dos bichos | `src/train/fast/` |
-| Cerebro | Red de una capa con 10 neuronas: siente reloj, equilibrio, apoyos, cuesta y ángulos | `src/core/sim.ts` |
-| Aprendizaje | Neuroevolución por grupos, uno por hilo: el primero afina al campeón y los demás, si se atascan, lo conocen o empiezan de cero | `src/core/evolve.ts`, `src/train/` |
-| Dibujo | WebGL2 con shaders propios, sin librerías | `src/view/` |
-| Laboratorio, vídeo y guardado | Interfaz sin framework y un MP4 escrito a mano | `src/ui/` |
+| Doodle to skeleton | Tells bodies from legs, finds the knees, joins the pieces | `src/core/skeleton.ts`, `rig.ts` |
+| Physics | Rigid bars and muscles, position-based, 4 substeps at 60 Hz | `src/core/sim.ts` |
+| Fast physics | The same in WebAssembly SIMD, two creatures at a time | `src/train/fast/` |
+| Brain | One hidden layer of 10 neurons that senses rhythm, balance, ground contact, slope and joint angles | `src/core/sim.ts` |
+| Learning | Neuroevolution in groups, one per thread: the first refines the champion; the others, when stuck, meet it or start over | `src/core/evolve.ts`, `src/train/` |
+| Graphics | WebGL2 with custom shaders, no libraries | `src/view/` |
+| Lab, video, storage | No UI framework, and a hand-written MP4 muxer | `src/ui/` |
 
-### Una carrera da siempre lo mismo
+### A race always gives the same result
 
-Los retos solo tienen sentido si el bicho corre igual en todos los navegadores. Por eso el seno, el arcotangente y la tangente hiperbólica son propios, el paso de tiempo es fijo y los genes son enteros de 8 bits en pasos de 1/32: el cerebro que se entrena es exactamente el que cabe en el enlace.
+Challenges only make sense if a creature runs identically in every browser. So sine, arctangent and hyperbolic tangent are hand-written, the time step is fixed, and genes are 8-bit integers in steps of 1/32: the brain being trained is exactly the one that fits in the link.
 
-La física existe dos veces, en TypeScript y en AssemblyScript, y las dos tienen que dar el mismo resultado bit a bit. `test/fast.test.ts` lo comprueba. **Si cambias una, cambia la otra**, ejecuta `npm run fast` y pasa los tests.
+The physics exists twice, in TypeScript and in AssemblyScript, and both must agree bit for bit. `test/fast.test.ts` checks it. **If you change one, change the other**, run `npm run fast`, then run the tests.
 
-### Qué se premia
+### What gets rewarded
 
-Distancia en 10 segundos, multiplicada por ir erguido y no dar volteretas. Aguantar sin caerse suma, pero solo si avanza: sin esa condición, los bichos de una pata aprendían a quedarse quietos.
+Distance covered in 10 seconds, multiplied by staying upright and not somersaulting. Surviving adds points, but only while moving forward: without that condition, one-legged creatures learned to stand still.
 
-## Ponerlo en marcha
+## Run it
 
 ```sh
 npm install
-npm run dev      # desarrollo
+npm run dev      # development
 npm test         # tests
-npm run build    # web lista para publicar, en dist/
-npm run fast     # recompila la física rápida
+npm run build    # static site, in dist/
+npm run fast     # rebuild the fast physics
 ```
 
-Es una web estática: basta con subir `dist/`. Para que WhatsApp enseñe la portada, la dirección tiene que conocerse al compilar: en Vercel se coge sola y en otro sitio se pasa con `SITE_URL=https://… npm run build`. `vercel.json` lleva las cabeceras de seguridad y de caché.
+It's a static site, so hosting `dist/` is enough. Social previews need the final address at build time: Vercel provides it, elsewhere use `SITE_URL=https://… npm run build`.
 
-## Límites conocidos
+## Contributing
 
-- 40 puntos y 16 músculos por bicho. Los dibujos con más piezas se simplifican solos.
-- Los bichos se guardan en el navegador: si se borran sus datos, se pierden.
-- Probado en Chrome y Firefox de escritorio. En Safari y en móviles de verdad, todavía no.
+Issues and pull requests are welcome. Code comments are in Spanish; write yours in either language.
+
+To add a language, translate the `Texts` object in `src/i18n.ts` and add its code to `pick`. TypeScript will point out anything missing.
+
+## Known limits
+
+- Up to 40 points and 16 muscles per creature. Busier drawings are simplified automatically.
+- Creatures are saved in your browser. Clear its data and they're gone.
+- Not yet tested on Safari or on physical phones.
+
+## License
+
+[MIT](LICENSE)

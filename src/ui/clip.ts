@@ -1,3 +1,4 @@
+import { count, T } from '../i18n';
 import type { Rig } from '../core/rig';
 import type { WorldId } from '../core/worlds';
 import type { Skin } from '../view/palettes';
@@ -66,10 +67,10 @@ export class Clip {
     let now: Stage | null = null, at = 0;
     const draw = (time: number) => {
       const s = now ?? before, labels = s.draw(r, time); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.gl, 0, 0, W * K, H * K); g.setTransform(K, 0, 0, K, 0, 0);
-      drawLabels(g, labels.filter(l => l.text !== 'récord'), s, W, H);
+      drawLabels(g, labels.filter(l => l.text !== T.record), s, W, H);
       const text = (v: string, y: number, size: number, color = '#f2fffb') => { g.font = `650 ${size}px ${FONT}`; g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = size / 5; g.strokeStyle = '#04141b90'; g.strokeText(v, W / 2, y); g.fillStyle = color; g.fillText(v, W / 2, y); };
-      text(t.name, 62, 30); text(now ? `Generación ${t.gens.toLocaleString('es-ES')}` : 'Recién nacido', 90, 17, '#ffd45e'); text(`${metres(s.x)} m`, 158, 60);
-      if (at > INTRO + RACE) text('en 10 segundos', 186, 18);
+      text(t.name, 62, 30); text(now ? T.gen(count(t.gens)) : T.justBorn, 90, 17, '#ffd45e'); text(`${metres(s.x)} m`, 158, 60);
+      if (at > INTRO + RACE) text(T.in10, 186, 18);
     };
     const samples: Sample[] = []; let avcC: Uint8Array | null = null, broken = false; const h264 = config.codec.startsWith('avc1');
     const encoder = new VideoEncoder({ error: () => { broken = true; }, output: (chunk, meta) => {

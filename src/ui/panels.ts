@@ -6,10 +6,12 @@ function prepare(c: HTMLCanvasElement) {
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
   const g = c.getContext('2d')!; g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); return { g, w, h };
 }
-export function drawGraph(c: HTMLCanvasElement, history: number[]) {
-  const { g, w, h } = prepare(c); if (history.length < 2) return;
-  const top = Math.max(1, ...history); g.strokeStyle = '#ffd45e'; g.lineWidth = 3; g.lineJoin = g.lineCap = 'round'; g.beginPath();
-  history.forEach((v, i) => g.lineTo(3 + i / (history.length - 1) * (w - 6), h - 4 - Math.max(0, v) / top * (h - 8))); g.stroke();
+/** La marca generación a generación, desde lo que hizo al nacer (rosa) hasta la mejor (amarillo). */
+export function drawGraph(c: HTMLCanvasElement, past: number[], birth: number) {
+  const { g, w, h } = prepare(c); if (!past.length) return; const history = [birth, ...past];
+  const top = Math.max(1, ...history), at = (i: number): [number, number] => [5 + i / (history.length - 1) * (w - 10), h - 6 - Math.max(0, history[i]) / top * (h - 12)]; g.strokeStyle = '#ffd45e'; g.lineWidth = 3; g.lineJoin = g.lineCap = 'round'; g.beginPath();
+  history.forEach((_, i) => g.lineTo(...at(i))); g.stroke();
+  for (const [i, color] of [[0, '#ffb3c2'], [history.indexOf(Math.max(...history)), '#ffd45e']] as const) { g.fillStyle = color; g.beginPath(); g.arc(...at(i), 4.5, 0, 7); g.fill(); }
 }
 export function drawBrain(c: HTMLCanvasElement, s: Sim) {
   const { g, w, h } = prepare(c), { IN, J } = s.rig, layers = [s.input, s.hidden, s.output];

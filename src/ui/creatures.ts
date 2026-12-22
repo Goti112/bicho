@@ -1,3 +1,4 @@
+import { T } from '../i18n';
 import type { Kin } from '../core/evolve';
 import type { Edit, Pt, Skeleton } from '../core/skeleton';
 import { WORLDS, type WorldId } from '../core/worlds';
@@ -9,7 +10,7 @@ export type Memories = Partial<Record<WorldId, Memory>>;
 export interface Drawing { size: [number, number]; strokes: Pt[][]; edits: Edit[] }
 /** Un cuerpo concreto y lo que se aprendió con él. */
 export interface Version extends Drawing { skeleton: Skeleton; memories: Memories }
-export interface Creature extends Version { id: string; name: string; skin: SkinId; world: WorldId; before: Version | null; touched: number }
+export interface Creature extends Version { id: string; name: string; skin: SkinId; world: WorldId; before: Version | null; touched: number; /** Ya se le ha propuesto a su dueño que lo enseñe. */ shown?: boolean }
 export interface Draft extends Drawing { skin: SkinId }
 export interface Saved { open: string | null; draft: Draft | null; list: Creature[] }
 
@@ -89,7 +90,7 @@ export function restore(): Saved {
     if (!Array.isArray(old?.strokes)) return empty;
     const draft: Draft = { size: old.size, strokes: old.strokes, edits: old.edits ?? [], skin: old.skin in SKINS ? old.skin : 'menta' };
     const worlds = Object.keys(old.memories ?? {});
-    const c = old.body && worlds.length ? revive({ ...draft, id: 'primero', name: old.name || 'Sin nombre', skeleton: JSON.parse(old.body), memories: old.memories, world: worlds[worlds.length - 1], before: null, touched: 1 }) : null;
+    const c = old.body && worlds.length ? revive({ ...draft, id: 'primero', name: old.name || T.unnamed, skeleton: JSON.parse(old.body), memories: old.memories, world: worlds[worlds.length - 1], before: null, touched: 1 }) : null;
     return { open: c ? c.id : null, draft, list: c ? [c] : [] };
   } catch { return empty; }
 }
