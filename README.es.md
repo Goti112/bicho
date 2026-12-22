@@ -4,6 +4,8 @@ Dibuja un bicho y mira cómo aprende a andar.
 
 ![Un bicho dibujado a mano se cae y luego aprende a correr](.github/demo.webp)
 
+### [▶ Jugar ahora](https://bicho-inky.vercel.app)
+
 [English](README.md)
 
 Un círculo es un cuerpo y las líneas son patas. El dibujo se convierte en un esqueleto con músculos y un cerebro pequeño que empieza al azar. En unos segundos pasa de caerse a correr. Todo ocurre en el navegador: no hay servidor, cuentas ni base de datos.

@@ -6,6 +6,8 @@
 
 *Bicho* is Spanish for "critter". A circle is a body and lines are legs. Your doodle becomes a skeleton with muscles and a tiny brain that starts out random. Within seconds it goes from falling over to running. Everything happens in your browser: no server, no accounts, no database.
 
+### [▶ Play it now](https://bicho-inky.vercel.app)
+
 [Español](README.es.md)
 
 ## What you can do
